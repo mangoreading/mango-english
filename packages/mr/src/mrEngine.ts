@@ -777,6 +777,26 @@ export function startMr(ctx: MrCtx): () => void {
     document.querySelectorAll('#phonicsSubChips .sub-chip').forEach((c, idx) => c.classList.toggle('active', idx === i));
     renderPhonics();
   }
+  // 좌/우 이동 버튼: 탭을 못 보고 지나치지 않도록 패널 양옆에 둔다
+  function movePhonics(d) {
+    const n = (phonicsData || []).length, i = Math.max(0, Math.min(n - 1, phonicsIdx + d));
+    if (i !== phonicsIdx) switchPhonics(i);
+  }
+  function ensurePhonicsArrows() {
+    const panel = document.getElementById('phonicsPanel');
+    if (!panel) return;
+    let box = panel.parentNode;
+    if (!box.classList || !box.classList.contains('pp-wrap')) {
+      box = document.createElement('div'); box.className = 'pp-wrap';
+      panel.parentNode.insertBefore(box, panel); box.appendChild(panel);
+      const mk = (cls, d, t) => { const x = document.createElement('button'); x.type = 'button'; x.className = 'nav-arrow pp-arrow ' + cls; x.id = cls === 'l' ? 'ppPrev' : 'ppNext'; x.textContent = t; x.setAttribute('aria-label', d < 0 ? '이전 소리' : '다음 소리'); x.onclick = () => movePhonics(d); return x; };
+      box.append(mk('l', -1, '◀'), mk('r', 1, '▶'));
+    }
+    const n = (phonicsData || []).length;
+    const pv = document.getElementById('ppPrev'), nx = document.getElementById('ppNext');
+    if (pv) pv.disabled = phonicsIdx <= 0;
+    if (nx) nx.disabled = phonicsIdx >= n - 1;
+  }
   function renderPhonicsTabs() {
     const wrap = document.getElementById('phonicsSubChips');
     if (!wrap) return;
@@ -794,7 +814,7 @@ export function startMr(ctx: MrCtx): () => void {
   function renderPhonics() {
     const p = phonicsData[phonicsIdx];
     if (!p) return;
-    phonicsSeen.add(phonicsIdx); updatePhonicsGate();
+    phonicsSeen.add(phonicsIdx); updatePhonicsGate(); ensurePhonicsArrows();
     const panel = document.getElementById('phonicsPanel');
     if (p.rhyme) {
       // Use the first rhyme word as the headline (by convention this is the book-title-derived word)
