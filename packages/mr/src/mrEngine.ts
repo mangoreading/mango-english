@@ -153,6 +153,7 @@ export function startMr(ctx: MrCtx): () => void {
     quizzes        = data.quizzes || [];
     traceSentences = data.traceSentences || [];
     speakSentences = data.speakSentences || [];
+    warmPhonics();   // STEP 1 단어 소리를 미리 받아 둔다(눌렀을 때 바로 나오게)
 
     // STEP 0 — warmup hero
     const cover = document.getElementById('welcomePieCover');
@@ -761,6 +762,17 @@ export function startMr(ctx: MrCtx): () => void {
 
   // ---------- STEP 1: PHONICS ----------
   let phonicsData = [];
+  // STEP 1 의 모든 단어·글자 소리를 미리 받아 둔다(Azure 가 있을 때만). 눌렀을 때 서버를 기다리지 않는다.
+  function warmPhonics() {
+    if (!ctx.tts) return;
+    const ws = new Set();
+    (phonicsData || []).forEach(p => {
+      if (p.letter && !p.rhyme) ws.add(p.letter);
+      (p.cvc || []).forEach(c => c.word && ws.add(c.word));
+      (p.rhyme || []).forEach(w => w && ws.add(w));
+    });
+    ws.forEach(w => tokenizeForSpeech(w).forEach(sg => { if (sg.kind !== 'sfx') azFetch(sg.text, 0.85); }));
+  }
   let phonicsIdx = 0;
   let phonicsSeen = new Set();   // 눌러서 확인한 탭: 모두 확인해야 [다음]으로 갈 수 있다
   function updatePhonicsGate() {
