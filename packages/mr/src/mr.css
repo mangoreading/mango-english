@@ -1995,3 +1995,5 @@
 .mr-root .kw-split .kw-kor { font-size: 40px; margin: 0 0 14px; }
 .mr-root .kw-split .kw-scene { padding: 14px 18px; white-space: nowrap; margin: 0; width: 100%; box-sizing: border-box; text-align: left; }
 .mr-root .kw-split .kw-kor { color: #E8730C; }
+.mr-root .phonics-hint { text-align: center; font-size: 14px; font-weight: 700; color: var(--muted); margin-top: 10px; min-height: 20px; }
+.mr-root .screen[data-step="1"] .btn-next:disabled { cursor: not-allowed; }

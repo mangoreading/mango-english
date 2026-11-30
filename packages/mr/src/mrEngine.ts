@@ -140,7 +140,7 @@ export function startMr(ctx: MrCtx): () => void {
     currentBookData = data;
 
     // Reset per-book runtime indices
-    phonicsIdx = 0; keyIdx = 0; tapState = 0;
+    phonicsIdx = 0; phonicsSeen = new Set(); keyIdx = 0; tapState = 0;
     pageIdx = 0; readMode = 'listen';
     quizIdx = 0;
     traceIdx = 0; placeSeq = [];
@@ -294,7 +294,7 @@ export function startMr(ctx: MrCtx): () => void {
     if (n === 7) { renderVideoScript(); }
     if (n === 8) launchConfetti();
   }
-  function nextStep() { if (currentStep < totalSteps - 1) showStep(currentStep + 1); }
+  function nextStep() { if (currentStep === 1 && (phonicsData || []).length && phonicsSeen.size < phonicsData.length) { updatePhonicsGate(); return; } if (currentStep < totalSteps - 1) showStep(currentStep + 1); }
   function prevStep() { if (currentStep > 0) showStep(currentStep - 1); }
   function goTo(n) { showStep(n); }
   updateProgress();
@@ -761,8 +761,18 @@ export function startMr(ctx: MrCtx): () => void {
   // ---------- STEP 1: PHONICS ----------
   let phonicsData = [];
   let phonicsIdx = 0;
+  let phonicsSeen = new Set();   // 눌러서 확인한 탭: 모두 확인해야 [다음]으로 갈 수 있다
+  function updatePhonicsGate() {
+    const total = (phonicsData || []).length, left = total - phonicsSeen.size;
+    const btn = document.querySelector('.screen[data-step="1"] .btn-next');
+    if (btn) { btn.disabled = left > 0; btn.title = left > 0 ? '위의 탭을 모두 눌러 확인해 보세요' : ''; btn.style.opacity = left > 0 ? '0.45' : ''; }
+    let hint = document.getElementById('phonicsHint');
+    const panel = document.getElementById('phonicsPanel');
+    if (!hint && panel) { hint = document.createElement('div'); hint.id = 'phonicsHint'; hint.className = 'phonics-hint'; panel.parentNode.insertBefore(hint, panel.nextSibling); }
+    if (hint) hint.textContent = left > 0 ? `위의 탭을 모두 눌러 확인해 보세요 (${phonicsSeen.size}/${total})` : '';
+  }
   function switchPhonics(i, e) {
-    phonicsIdx = i;
+    phonicsIdx = i; phonicsSeen.add(i);
     document.querySelectorAll('#phonicsSubChips .sub-chip').forEach((c, idx) => c.classList.toggle('active', idx === i));
     renderPhonics();
   }
@@ -783,6 +793,7 @@ export function startMr(ctx: MrCtx): () => void {
   function renderPhonics() {
     const p = phonicsData[phonicsIdx];
     if (!p) return;
+    phonicsSeen.add(phonicsIdx); updatePhonicsGate();
     const panel = document.getElementById('phonicsPanel');
     if (p.rhyme) {
       // Use the first rhyme word as the headline (by convention this is the book-title-derived word)
@@ -2459,6 +2470,6 @@ export function startMr(ctx: MrCtx): () => void {
   enterApp();
 
 
-  Object.assign(window, { updateProgress, showView, changeWeek, renderHome, loadBook, wimg, applyBookData, speakBookTitle, openBook, renderStatus, showStep, nextStep, prevStep, goTo, getFemaleVoice, getAudioCtx, playShhSound, playZzzSound, playMmmSound, playBrrrSound, playBuzzSound, normalizeForTTS, findSfx, parseStutterToken, tokenizeForSpeech, browserUtter, azFetch, stopAzure, wordSchedule, ttsUtter, warmPage, collectTts, speak, cancelSpeak, switchPhonics, renderPhonicsTabs, _rhymeEnding, renderPhonics, renderKey, tapKeyCard, nextKeyWord, prevKeyWord, showPrompt, cancelPlay, setMode, getWords, getChunks, isChunkMode, getWordChunkIdx, onWordTapSide, autoPlay, setPageView, renderOne, renderPage, speakWord, onWordTap, echoNext, playPage, playActive, nextPage, prevPage, renderQuiz, answerQuiz, renderTrace, placeWord, resetTrace, nextTrace, prevTrace, getRecognizer, normalizeWord, tokenize, evaluatePronunciation, renderSpeak, speakListen, speakIdleUi, azStars, azMarkWords, speakRecordAzure, speakRecord, speakRecordBrowser, showSpeakScore, speakRetry, nextSpeak, prevSpeak, renderVideoScript, videoStartCamera, videoReRecord, pickRecorderMime, videoStartRecord, videoStopRecord, videoStopCamera, videoSubmit, launchConfetti, probeStorage, warnIfStorageDisabled, progressKey, loadProgress, saveProgress, persistProgress, openIDB, idbTx, idbPutRecording, idbDeleteRecording, idbGetByAccount, idbGetById, buildTakeFilename, openVideoModal, closeVideoModal, closeVideoModalIfBackdrop, refreshVideoTakes, getCurrentUser, setCurrentUser, clearCurrentUser, showLoginScreen, enterApp, computeNextWeek, doLogin, doLogout, applyStageBackground });
+  Object.assign(window, { updatePhonicsGate, updateProgress, showView, changeWeek, renderHome, loadBook, wimg, applyBookData, speakBookTitle, openBook, renderStatus, showStep, nextStep, prevStep, goTo, getFemaleVoice, getAudioCtx, playShhSound, playZzzSound, playMmmSound, playBrrrSound, playBuzzSound, normalizeForTTS, findSfx, parseStutterToken, tokenizeForSpeech, browserUtter, azFetch, stopAzure, wordSchedule, ttsUtter, warmPage, collectTts, speak, cancelSpeak, switchPhonics, renderPhonicsTabs, _rhymeEnding, renderPhonics, renderKey, tapKeyCard, nextKeyWord, prevKeyWord, showPrompt, cancelPlay, setMode, getWords, getChunks, isChunkMode, getWordChunkIdx, onWordTapSide, autoPlay, setPageView, renderOne, renderPage, speakWord, onWordTap, echoNext, playPage, playActive, nextPage, prevPage, renderQuiz, answerQuiz, renderTrace, placeWord, resetTrace, nextTrace, prevTrace, getRecognizer, normalizeWord, tokenize, evaluatePronunciation, renderSpeak, speakListen, speakIdleUi, azStars, azMarkWords, speakRecordAzure, speakRecord, speakRecordBrowser, showSpeakScore, speakRetry, nextSpeak, prevSpeak, renderVideoScript, videoStartCamera, videoReRecord, pickRecorderMime, videoStartRecord, videoStopRecord, videoStopCamera, videoSubmit, launchConfetti, probeStorage, warnIfStorageDisabled, progressKey, loadProgress, saveProgress, persistProgress, openIDB, idbTx, idbPutRecording, idbDeleteRecording, idbGetByAccount, idbGetById, buildTakeFilename, openVideoModal, closeVideoModal, closeVideoModalIfBackdrop, refreshVideoTakes, getCurrentUser, setCurrentUser, clearCurrentUser, showLoginScreen, enterApp, computeNextWeek, doLogin, doLogout, applyStageBackground });
   return () => { azCancelled = true; try { azRec && azRec.cancel(); } catch (e) {} try { cancelPlay(); } catch (e) {} try { videoStopCamera(); } catch (e) {} try { window.speechSynthesis.cancel(); } catch (e) {} videoTakes.forEach(t => { try { URL.revokeObjectURL(t.url); } catch (_) {} }); };
 }
