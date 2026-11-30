@@ -1645,7 +1645,11 @@ export function startMr(ctx: MrCtx): () => void {
         return `<div class="${cls}"></div>`;
       }).join('');
     }
+    // 문항을 열면 질문을 자동으로 읽어 준다
+    clearTimeout(quizReadTimer);
+    quizReadTimer = setTimeout(() => { if (currentStep === 4) speak(String(q.q).replace(/<[^>]*>/g, '')); }, 400);
   }
+  let quizReadTimer = 0;
   function answerQuiz(i, correct) {
     const opts = document.querySelectorAll('.option');
     if (correct) {

@@ -498,6 +498,8 @@ js = js.replace("    const p = phonicsData[phonicsIdx];\n    if (!p) return;\n  
 js = js.replace("  function nextStep() { if (currentStep < totalSteps - 1) showStep(currentStep + 1); }", "  function nextStep() { if (currentStep === 1 && (phonicsData || []).length && phonicsSeen.size < phonicsData.length) { updatePhonicsGate(); return; } if (currentStep < totalSteps - 1) showStep(currentStep + 1); }");
 // 5i) Read Aloud 기본 보기: 2페이지
 js = js.replace("  let pageView = 1;                       // 1 | 2\n  try { if (localStorage.getItem('mr_pageview') === '2') pageView = 2; } catch (e) {}", "  let pageView = 2;                       // 1 | 2 (\uae30\ubcf8: 2\ud398\uc774\uc9c0 \ubcf4\uae30, \uc9c1\uc811 1\ud398\uc774\uc9c0\ub97c \uace0\ub978 \uc801\uc774 \uc788\uc73c\uba74 \uadf8 \uc120\ud0dd\uc744 \ub530\ub978\ub2e4)\n  try { if (localStorage.getItem('mr_pageview') === '1') pageView = 1; } catch (e) {}");
+// 5j) STEP 4 퀴즈: 문항을 열면 질문을 자동으로 읽어 준다
+js = js.replace("        return `<div class=\"${cls}\"></div>`;\n      }).join('');\n    }\n  }\n  function answerQuiz(", "        return `<div class=\"${cls}\"></div>`;\n      }).join('');\n    }\n    // \ubb38\ud56d\uc744 \uc5f4\uba74 \uc9c8\ubb38\uc744 \uc790\ub3d9\uc73c\ub85c \uc77d\uc5b4 \uc900\ub2e4\n    clearTimeout(quizReadTimer);\n    quizReadTimer = setTimeout(() => { if (currentStep === 4) speak(String(q.q).replace(/<[^>]*>/g, '')); }, 400);\n  }\n  let quizReadTimer = 0;\n  function answerQuiz(");
 // 6) 배경 이미지 경로
 js = js.replace("'assets/bg/study_desk1.png'", "'/reading/bg/study_desk1.png'").replace("'assets/bg/study_desk2.png'", "'/reading/bg/study_desk2.png'");
 // 7) 시작: DOMContentLoaded 대신 바로 시작
