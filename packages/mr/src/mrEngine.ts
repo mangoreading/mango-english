@@ -647,7 +647,8 @@ export function startMr(ctx: MrCtx): () => void {
       if (opts.onstart)    u.onstart    = opts.onstart;
       u.onend = () => resolve();
       u.onerror = () => resolve();
-      window.speechSynthesis.speak(u);
+      // 크롬은 cancel() 직후의 speak() 를 무시하는 경우가 있어 아주 잠깐 늦춘다(Azure 가 없는 단독 실행판에서 질문·단어가 안 읽히던 문제)
+      setTimeout(() => { try { window.speechSynthesis.resume(); } catch (e) {} window.speechSynthesis.speak(u); }, 120);
     });
   }
 
