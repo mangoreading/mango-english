@@ -1313,8 +1313,8 @@ export function startMr(ctx: MrCtx): () => void {
   }
 
   // ----- 1페이지/2페이지 보기 -----
-  let pageView = 1;                       // 1 | 2
-  try { if (localStorage.getItem('mr_pageview') === '2') pageView = 2; } catch (e) {}
+  let pageView = 2;                       // 1 | 2 (기본: 2페이지 보기, 직접 1페이지를 고른 적이 있으면 그 선택을 따른다)
+  try { if (localStorage.getItem('mr_pageview') === '1') pageView = 1; } catch (e) {}
   let activeSide = 0;                     // 지금 읽어 주는 쪽: 0=왼쪽(현재 페이지), 1=오른쪽(다음 페이지)
   const T = () => (activeSide === 1 ? '#pageText2' : '#pageText');
   const readIdx = () => pageIdx + activeSide;

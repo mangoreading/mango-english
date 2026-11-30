@@ -496,6 +496,8 @@ js = js.replace("  let phonicsIdx = 0;\n  function switchPhonics(i, e) {", "  le
 js = js.replace("    phonicsIdx = i;\n    document.querySelectorAll", "    phonicsIdx = i; phonicsSeen.add(i);\n    document.querySelectorAll");
 js = js.replace("    const p = phonicsData[phonicsIdx];\n    if (!p) return;\n    const panel = document.getElementById('phonicsPanel');", "    const p = phonicsData[phonicsIdx];\n    if (!p) return;\n    phonicsSeen.add(phonicsIdx); updatePhonicsGate();\n    const panel = document.getElementById('phonicsPanel');");
 js = js.replace("  function nextStep() { if (currentStep < totalSteps - 1) showStep(currentStep + 1); }", "  function nextStep() { if (currentStep === 1 && (phonicsData || []).length && phonicsSeen.size < phonicsData.length) { updatePhonicsGate(); return; } if (currentStep < totalSteps - 1) showStep(currentStep + 1); }");
+// 5i) Read Aloud 기본 보기: 2페이지
+js = js.replace("  let pageView = 1;                       // 1 | 2\n  try { if (localStorage.getItem('mr_pageview') === '2') pageView = 2; } catch (e) {}", "  let pageView = 2;                       // 1 | 2 (\uae30\ubcf8: 2\ud398\uc774\uc9c0 \ubcf4\uae30, \uc9c1\uc811 1\ud398\uc774\uc9c0\ub97c \uace0\ub978 \uc801\uc774 \uc788\uc73c\uba74 \uadf8 \uc120\ud0dd\uc744 \ub530\ub978\ub2e4)\n  try { if (localStorage.getItem('mr_pageview') === '1') pageView = 1; } catch (e) {}");
 // 6) 배경 이미지 경로
 js = js.replace("'assets/bg/study_desk1.png'", "'/reading/bg/study_desk1.png'").replace("'assets/bg/study_desk2.png'", "'/reading/bg/study_desk2.png'");
 // 7) 시작: DOMContentLoaded 대신 바로 시작
