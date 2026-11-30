@@ -2000,6 +2000,6 @@
 /* STEP 1: 소리 탭 좌/우 이동 버튼 */
 .mr-root .pp-wrap { position: relative; width: min(100%, 720px); }
 .mr-root .pp-wrap .phonics-panel { width: 100%; }
-.mr-root .pp-arrow { position: absolute; top: 50%; transform: translateY(-50%); width: 52px; height: 52px; font-size: 22px; z-index: 2; }
+.mr-root .pp-arrow, .mr-root .pp-arrow:hover:not(:disabled), .mr-root .pp-arrow:active:not(:disabled) { position: absolute; top: calc(50% - 26px); transform: none; width: 52px; height: 52px; font-size: 22px; z-index: 2; }
 .mr-root .pp-arrow.l { left: -66px; }
 .mr-root .pp-arrow.r { right: -66px; }
