@@ -18,9 +18,9 @@ interface Meta { confidence: Conf; audio_name: string; has_text: boolean; has_su
 interface Fix { find: string; replace: string; type: 'name' | 'spelling' | 'word'; certainty: 'sure' | 'check'; reason: string; source: string }
 /** 자동 정리: 같은 낭독이 두 번 들어 있을 때 뒤쪽 반복을 뺀 기록(되돌릴 수 있게 뺀 글을 보관한다) */
 interface Cut { from: number; to: number; count: number; preview: string[]; removed: string }
-interface PF { applied: Fix[]; pending: Fix[]; canonical?: { title?: string; author?: string; characters?: string[] }; sttModel?: string; cleanup?: Cut }
+interface PF { applied: Fix[]; pending: Fix[]; canonical?: { title?: string; author?: string; characters?: string[] }; sttModel?: string; cleanup?: Cut; files?: { name: string; from: number; to: number }[] }
 const emptyPF = (): PF => ({ applied: [], pending: [] });
-const fixPF = (x: Partial<PF> | undefined): PF => ({ applied: x?.applied ?? [], pending: x?.pending ?? [], canonical: x?.canonical, sttModel: x?.sttModel, cleanup: x?.cleanup });
+const fixPF = (x: Partial<PF> | undefined): PF => ({ applied: x?.applied ?? [], pending: x?.pending ?? [], canonical: x?.canonical, sttModel: x?.sttModel, cleanup: x?.cleanup, files: x?.files });
 /** 새 제안을 확인 목록에 더한다(이미 있거나 원문에 없는 것은 뺀다) */
 const mergePending = (p: PF, fixes: Fix[], text: string): PF => ({ ...p, pending: [...p.pending, ...fixes.filter((f) => text.includes(f.find) && !p.pending.some((x) => x.find === f.find && x.replace === f.replace) && !p.applied.some((x) => x.find === f.find && x.replace === f.replace))] });
 const replaceAll = (t: string, a: string, b: string) => t.split(a).join(b);
@@ -158,10 +158,11 @@ export function BookSummary() {
     try {
       const parts: string[] = []; usedModels.clear(); fallbackNotes.length = 0;
       for (const [fi, file] of files.entries()) { setBusy(`음원 ${fi + 1}/${files.length} 읽는 중…`); parts.push(await audioToText(file, (d, n) => setBusy(`음원 ${fi + 1}/${files.length}을 글자로 바꾸는 중… ${d}/${n}`), `${book.title}. ${book.series}`)); }
+      let at = 0; const fmap = files.map((f, i) => { const n = sentences(parts[i] ?? '').split('\n').filter((x) => x.trim()).length; const o = { name: f.name, from: n ? at + 1 : 0, to: at + n }; at += n; return o; }); // 음원 파일마다 원문 몇 번째 줄부터인지
       const t = sentences(parts.filter(Boolean).join('\n\n')); const names = files.map((x) => x.name).join(', ');
       if (t.length < 30) throw new Error('음원에서 글자를 거의 찾지 못했어요. 영어 음원이 맞는지 확인해 주세요.');
       const tr = trimRepeat(t); const t1 = tr.text;
-      let tt = t1; let npf: PF = { ...emptyPF(), sttModel: [...usedModels].join(', '), cleanup: tr.cut }; let note = ` 변환 모델: ${[...usedModels].join(', ') || '-'}${fallbackNotes.length ? ' (새 모델 실패로 기존 모델 사용: ' + fallbackNotes[0] + ')' : ''}.` + (tr.cut ? ` 같은 낭독이 두 번 들어 있어 뒤쪽 ${tr.cut.count}줄(L${tr.cut.from}–${tr.cut.to})을 뺐어요(검증 리포트에서 되돌릴 수 있어요).` : '');
+      let tt = t1; let npf: PF = { ...emptyPF(), sttModel: [...usedModels].join(', '), cleanup: tr.cut, files: fmap }; let note = ` 변환 모델: ${[...usedModels].join(', ') || '-'}${fallbackNotes.length ? ' (새 모델 실패로 기존 모델 사용: ' + fallbackNotes[0] + ')' : ''}.` + (tr.cut ? ` 같은 낭독이 두 번 들어 있어 뒤쪽 ${tr.cut.count}줄(L${tr.cut.from}–${tr.cut.to})을 뺐어요(검증 리포트에서 되돌릴 수 있어요).` : '');
       setBusy('웹 검색으로 이름·철자를 확인하는 중…');
       try { const r = await proofread(book, t1); const a = applyProof(t1, r.fixes); tt = a.text; npf = { applied: a.applied, pending: a.pending, canonical: r.canonical, sttModel: npf.sttModel }; note += ` 이름·철자 ${a.applied.length}건을 자동 교정했고, 확인이 필요한 ${a.pending.length}건은 Book Text 보기에서 볼 수 있어요.`; }
       catch (e) { note += ` (웹 검색 교정은 건너뛰었어요: ${(e as Error).message})`; }
@@ -308,8 +309,9 @@ export function BookSummary() {
               {lst('Sentence Patterns', 'patterns', 5, false)}
               {shown.textIssues.length > 0 && <><h4>Text Issues <small className="muted">원문에서 의심되는 줄 — Book Text에서 고치면 정확해져요</small></h4>
                 {e ? <textarea rows={4} value={lines(e.textIssues)} onChange={(ev) => setEdit({ ...e, textIssues: toLines(ev.target.value) })} /> : <ul>{shown.textIssues.map((x, i) => <li key={i}><Ev s={x.replace(/\bL(\d+)\b/g, '[L$1]')} go={go} keep /></li>)}</ul>}</>}
-              {(shown.report || pf.cleanup) && <details className="bs-rep" open={!!pf.cleanup}><summary>검증 리포트{shown.report ? ` — ${shown.report.checked}개 확인 · 고침 ${shown.report.fixed.length} · 삭제 ${shown.report.removed.length} · 추가 ${shown.report.added.length}${shown.report.skipped ? ` · 적용 못 함 ${shown.report.skipped}` : ''}` : ''}{pf.cleanup && <span className="bs-cutflag"> · 자동 정리 1건</span>}</summary>
+              {(shown.report || pf.cleanup || pf.files?.length) && <details className="bs-rep" open={!!pf.cleanup}><summary>검증 리포트{shown.report ? ` — ${shown.report.checked}개 확인 · 고침 ${shown.report.fixed.length} · 삭제 ${shown.report.removed.length} · 추가 ${shown.report.added.length}${shown.report.skipped ? ` · 적용 못 함 ${shown.report.skipped}` : ''}` : ''}{pf.cleanup && <span className="bs-cutflag"> · 자동 정리 1건</span>}</summary>
                 {pf.cleanup && <div className="bs-cut"><b>자동 정리 · 같은 낭독이 두 번 들어 있어 뒤쪽을 뺐어요</b><span>원문 L{pf.cleanup.from}–L{pf.cleanup.to} ({pf.cleanup.count}줄)이 앞부분과 같아서 Book Text에서 뺐어요. 음원에 같은 글이 두 번 읽혀 있을 때 퀴즈에서 같은 문장이 중복으로 뽑히는 걸 막기 위해서예요.</span>{pf.cleanup.preview.map((x, i) => <code key={i}>{x}</code>)}<button type="button" onClick={restoreCut} disabled={!!busy}>되돌리기</button></div>}
+                {pf.files && pf.files.length > 0 && <div className="bs-files"><b>음원 파일 ↔ 원문 줄</b> <small className="muted">분석할 때 기준(Book Text를 고치면 달라질 수 있어요)</small><div>{pf.files.map((f, i) => { const cut = !!pf.cleanup && f.from >= pf.cleanup.from; const part = !cut && !!pf.cleanup && f.to >= pf.cleanup.from; return <span key={i} className={cut ? 'cut' : part ? 'part' : ''}><b>{f.name}</b> {f.from ? `L${f.from}–${f.to}` : '글자 없음'}{cut ? ' · 뺌' : part ? ' · 일부 뺌' : ''}</span>; })}</div></div>}
                 {shown.report && <>{shown.report.verdict && <p className="v">{shown.report.verdict}</p>}
                 {shown.report.fixed.map((x, i) => <div key={'f' + i} className="rp"><b>고침 · {x.at}</b><del><Ev s={x.was} go={go} keep /></del><ins><Ev s={x.now} go={go} keep /></ins><small>{x.why}</small></div>)}
                 {shown.report.removed.map((x, i) => <div key={'r' + i} className="rp"><b>삭제 · {x.at}</b><del><Ev s={x.was} go={go} keep /></del><small>{x.why}</small></div>)}

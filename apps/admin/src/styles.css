@@ -387,3 +387,6 @@ h3 + .mx-sec { border-top:0; padding-top:6px; }
 .mf-page .bs-spin { width:16px; height:16px; border:3px solid #a7f3d0; border-top-color:#059669; border-radius:50%; animation:bs-rot .8s linear infinite; flex:none; }
 .mf-page .bs-bar { position:absolute; left:0; right:0; bottom:0; height:3px; overflow:hidden; background:#d1fae5; } .mf-page .bs-bar b { display:block; width:35%; height:100%; background:#059669; animation:bs-slide 1.4s ease-in-out infinite; }
 @keyframes bs-rot { to { transform:rotate(360deg); } } @keyframes bs-slide { 0% { margin-left:-35%; } 100% { margin-left:100%; } }
+.mf-page .bs-files { margin:8px 0; font-size:12.5px; } .mf-page .bs-files > div { display:flex; flex-wrap:wrap; gap:4px 6px; margin-top:4px; }
+.mf-page .bs-files span { border:1px solid var(--line, #e5e7eb); background:#fff; border-radius:4px; padding:1px 6px; } .mf-page .bs-files span b { font-weight:600; }
+.mf-page .bs-files span.cut { border-color:#dc2626; background:#fef2f2; color:#b42318; } .mf-page .bs-files span.part { border-color:#f59e0b; background:#fffbeb; }
