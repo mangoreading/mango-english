@@ -46,7 +46,7 @@ function Shell({ children, session, tab, setTab }: { children: React.ReactNode; 
   return (
     <div className="mx-app">
       <header className="mx-top">
-        <b className="mx-brand"><img src="/img/logo.png" alt="Mango English" /></b>
+        <b className="mx-brand" aria-label="Mang Farm"><span className="mx-logo"><span className="m">Mang</span><span className="dot" aria-hidden="true" />&nbsp;Farm</span></b>
         {session && setTab && <nav className="mx-menu" aria-label="주 메뉴">{GROUPS.map((x) => <button key={x.k} className={g?.k === x.k ? 'on' : ''} onClick={() => setTab(x.tabs[0][0])}>{x.n}</button>)}</nav>}
         {session && <span className="mx-who"><span>{session.user.email}</span><button className="mx-out" onClick={() => supabase.auth.signOut()}>Log Out</button></span>}
       </header>
@@ -59,7 +59,10 @@ function Shell({ children, session, tab, setTab }: { children: React.ReactNode; 
         </div>
       )}
       <main className={full ? 'mx-full' : 'mx-main'}>{children}</main>
-      <footer className="mx-foot"><div><span>이용약관</span><span>개인정보 취급방침</span></div><p>스콜레에듀케이션 · Mango English 관리자</p></footer>
+      <footer className="mx-foot">
+        <div className="mx-foot-links"><span>이용약관</span><i /><span>개인정보 취급방침</span></div>
+        <p>스콜레에듀케이션 대표 : 김미정<i />사업자번호 : 262-57-01028<i />이메일: <a href="mailto:mangoreading.dev@gmail.com">mangoreading.dev@gmail.com</a><br />Copyright © 스콜레에듀케이션 All right reserved.</p>
+      </footer>
     </div>
   );
 }

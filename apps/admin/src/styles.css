@@ -221,3 +221,19 @@ h3 + .mx-sec { border-top:0; padding-top:6px; }
 .mf-page .btn-outline:disabled { opacity:.45; cursor:default; }
 
 .mf-page table.acad-t th, .mf-page table.acad-t td { padding-left:4px; padding-right:4px; font-size:12.5px; }
+
+/* MangoFarm 로고 · 푸터 */
+.mx-brand img { display:none; }
+.mx-logo { display:flex; align-items:center; font-weight:700; font-size:26px; letter-spacing:-.3px; color:#fff; white-space:nowrap; }
+.mx-logo .m { color:var(--mango); }
+.mx-logo .dot { display:inline-block; width:22px; height:22px; border-radius:50%; background:var(--mango); margin:0 1px; box-shadow:inset -4px -3px 0 rgba(0,0,0,.12); }
+.mx-foot { gap:0; align-items:center; padding:28px clamp(16px,2.5vw,48px); font-size:13px; }
+.mx-foot-links { display:flex; align-items:center; gap:14px; font-weight:500; padding-right:56px; }
+.mx-foot i { display:inline-block; width:1px; height:12px; background:#8a8d97; margin:0 12px; vertical-align:middle; }
+.mx-foot-links i { margin:0; }
+.mx-foot p { line-height:1.8; } .mx-foot a { color:#e6e7ea; }
+
+/* 상단 메뉴(검은 줄 + 경로·탭 줄)는 고정, 아래 내용만 스크롤 */
+.mx-top { position:sticky; top:0; z-index:30; }
+.mx-sub { position:sticky; top:64px; z-index:29; }
+@media (max-width:900px) { .mx-top { position:static; } .mx-sub { position:static; } }
