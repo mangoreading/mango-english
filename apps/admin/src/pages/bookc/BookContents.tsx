@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import '../../mf/mf-pages.css';
 import { supabase } from '../../shared/supabase';
-import { AudioTab, GuideTab, LIST_KEYS, ListTab, migrate, migrateAudio, migrateGuide, type AFile, type Guide, type Item, type ListKey, type Mode } from './ContentTabs';
+import { AudioTab, GuideTab, LIST_KEYS, ListTab, migrate, migrateAudio, migrateGuide, type AFile, type Guide, type Item, type ListKey } from './ContentTabs';
 
 /** 상품·컨텐츠 > Book/컨텐츠 — Book 목록과 컨텐츠 등록(Info·Guide·Vocab·음원·Quiz·WRT·SPK) 팝업.
  *  Supabase(catalog_books)에 저장한다. 서버를 못 읽으면 브라우저(localStorage) 예시 데이터로 보여 준다. */
@@ -170,7 +170,7 @@ function ContentsPopup({ remote, db, setDb, startCode, onClose, note }: { remote
   const [orig, setOrig] = useState<string | null>(first ? first.code : null); // null = 새 책
   const [d, setD] = useState<Book>(first ? structuredClone(first) : blankBook('1-A'));
   const [tab, setTab] = useState<TabKey>('info'); const tabsRef = useRef<HTMLDivElement>(null);
-  const [mode, setMode] = useState<Mode>('ADVANCED'); const [editing, setEditing] = useState(false); // BASIC/ADVANCED 선택, 목록 편집 중 여부
+  const [editing, setEditing] = useState(false); // 목록 편집 중 여부
   useEffect(() => setEditing(false), [tab, orig]);
   const [page, setPage] = useState(1); const [err, setErr] = useState(''); const [newSeries, setNewSeries] = useState<string | null>(null);
   const saved = orig ? db.books.find((b) => b.code === orig) : undefined;
@@ -243,7 +243,7 @@ function ContentsPopup({ remote, db, setDb, startCode, onClose, note }: { remote
         <section className="bc-col bc-ed"><h3>Book 컨텐츠 등록{!orig && <span className="muted" style={{ fontSize: 12, marginLeft: 8 }}>새 책</span>}</h3>
           <div className="bc-tabwrap"><button type="button" className="bc-arr" aria-label="이전 탭" onClick={() => tabsRef.current?.scrollBy({ left: -160, behavior: 'smooth' })}>‹</button><div className="bc-tabs" ref={tabsRef}>{TABS.map(([k, n]) => <button key={k} type="button" className={k === tab ? 'on' : ''} onClick={() => setTab(k)}>{n}{k !== 'info' && k !== 'guide' && k !== 'audio' && d.lists[k as ListKey].length > 0 && <small>{d.lists[k as ListKey].length}</small>}</button>)}</div><button type="button" className="bc-arr" aria-label="다음 탭" onClick={() => tabsRef.current?.scrollBy({ left: 160, behavior: 'smooth' })}>›</button></div>
           <div className="bc-edit">{tab === 'info' ? info : tab === 'guide' ? <GuideTab g={d.guide} code={d.code} onChange={(g) => up('guide', g)} /> : tab === 'audio' ? <AudioTab files={d.audio.files} code={d.code} onChange={(files) => up('audio', { files })} />
-            : <ListTab k={tab as ListKey} items={d.lists[tab as ListKey]} mode={mode} setMode={setMode} edit={editing} onChange={(items) => up('lists', { ...d.lists, [tab]: items })} />}</div>
+            : <ListTab k={tab as ListKey} items={d.lists[tab as ListKey]} edit={editing} onChange={(items) => up('lists', { ...d.lists, [tab]: items })} />}</div>
           {tab !== 'info' && tab !== 'audio' && <div className="ct-actions">
             {tab === 'sdlg' && <><button type="button" className="ct-b teal" onClick={() => note('SPK Test(저)는 연동 준비 중이에요.')}>SPK Test(저)</button><button type="button" className="ct-b teal" onClick={() => note('SPK Test(고)는 연동 준비 중이에요.')}>SPK Test(고)</button></>}
             <button type="button" className="ct-b ai" onClick={() => note('AI 재생성은 Book Summary를 바탕으로 만들도록 연동 준비 중이에요.')}>AI 재생성</button>

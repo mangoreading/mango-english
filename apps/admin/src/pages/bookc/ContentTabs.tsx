@@ -1,15 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { supabase } from '../../shared/supabase';
 
-/** Book 컨텐츠 등록 팝업의 탭 화면(Guide · Vocab · Book음원 · Quiz · WRT · SPK).
- *  목록 탭은 BASIC/ADVANCED 두 벌을 따로 두고, 항목의 lv 값('BASIC' | 'ADVANCED')으로 나눈다(값이 없으면 ADVANCED). */
+/** Book 컨텐츠 등록 팝업의 탭 화면(Guide · Vocab · Book음원 · Quiz · WRT · SPK). */
 export type Item = Record<string, string>;
 export type ListKey = 'vocab' | 'quiz' | 'wsent' | 'wq' | 'wrpt' | 'ssent' | 'sdlg';
-export type Mode = 'BASIC' | 'ADVANCED';
 export interface AFile { name: string; url: string; sec: number }
 export interface Guide { video: string; en: string; ko: string }
 export const LIST_KEYS: ListKey[] = ['vocab', 'quiz', 'wsent', 'wq', 'wrpt', 'ssent', 'sdlg'];
-export const modeOf = (it: Item): Mode => (it.lv === 'BASIC' ? 'BASIC' : 'ADVANCED');
 const POS = ['NOUN', 'VERB', 'ADJECTIVE', 'ADVERB', 'PREPOSITION', 'PRONOUN', 'CONJUNCTION', 'OTHER'];
 const ABCD = ['a', 'b', 'c', 'd'];
 
@@ -121,12 +118,12 @@ export function AudioTab({ files, code, onChange }: { files: AFile[]; code: stri
 }
 
 /* ============================ 목록 탭 ============================ */
-const blank = (k: ListKey, lv: Mode): Item => ({ lv, ...(k === 'vocab' ? { word: '', pos: 'NOUN', meaning: '', def: '', syn: '', ex: '', exKo: '' } : k === 'quiz' ? { q: '', a: '', b: '', c: '', d: '', ans: 'a', exp: '', quote: '' }
+const blank = (k: ListKey): Item => ({ ...(k === 'vocab' ? { word: '', pos: 'NOUN', meaning: '', def: '', syn: '', ex: '', exKo: '' } : k === 'quiz' ? { q: '', a: '', b: '', c: '', d: '', ans: 'a', exp: '', quote: '' }
   : k === 'wsent' || k === 'ssent' ? { sentence: '', meaning: '' } : k === 'wq' ? { type: 'main', q: '', a: '' } : k === 'wrpt' ? { text: '' } : { a: '', b: '' }) });
 
-interface ListProps { k: ListKey; items: Item[]; mode: Mode; setMode: (m: Mode) => void; onChange: (i: Item[]) => void; edit: boolean }
-export function ListTab({ k, items, mode, setMode, onChange, edit }: ListProps) {
-  const vis = items.map((it, i) => ({ it, i })).filter((x) => modeOf(x.it) === mode);
+interface ListProps { k: ListKey; items: Item[]; onChange: (i: Item[]) => void; edit: boolean }
+export function ListTab({ k, items, onChange, edit }: ListProps) {
+  const vis = items.map((it, i) => ({ it, i }));
   const [full, setFull] = useState(false); const [open, setOpen] = useState<Set<number>>(new Set());
   const drag = useDrag((a, b) => onChange(move(items, vis[a].i, vis[b].i)));
   const set = (i: number, key: string, v: string) => onChange(items.map((it, j) => (j === i ? { ...it, [key]: v } : it)));
@@ -166,12 +163,10 @@ export function ListTab({ k, items, mode, setMode, onChange, edit }: ListProps) 
   return (
     <div className="ct-list">
       <div className="ct-bar"><span>총 <b>{vis.length}</b>개</span>
-        <label className="ct-rd"><input type="radio" checked={mode === 'BASIC'} onChange={() => setMode('BASIC')} />BASIC</label>
-        <label className="ct-rd"><input type="radio" checked={mode === 'ADVANCED'} onChange={() => setMode('ADVANCED')} />ADVANCED</label>
         <span style={{ flex: 1 }} />
         {hasView && <><button type="button" className={`ct-vw ${!full ? 'on' : ''}`} onClick={() => setFull(false)}>간략보기</button><span className="muted">|</span><button type="button" className={`ct-vw ${full ? 'on' : ''}`} onClick={() => setFull(true)}>전체보기</button></>}</div>
       <div className="ct-body">{body}{!vis.length && <div className="ct-empty">등록된 항목이 없어요. +New 로 추가해 보세요.</div>}</div>
-      <button type="button" className="ct-new" onClick={() => onChange([...items, blank(k, mode)])}>+New</button>
+      <button type="button" className="ct-new" onClick={() => onChange([...items, blank(k)])}>+New</button>
       <p className="hint">{k === 'quiz' && !full ? '행을 클릭하면 보기와 정답이 펼쳐집니다. ' : ''}☰ 아이콘을 드래그하여 순서를 변경할 수 있습니다.{edit ? ' 지금은 목록 편집 중이에요.' : ''}</p>
     </div>
   );
