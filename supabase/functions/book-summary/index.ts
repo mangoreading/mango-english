@@ -81,12 +81,15 @@ Indexes (i) refer to the ORIGINAL draft, counting from 0. An "add" has no i.
 Every "text" must end with its evidence in the form [L12] or [L12-14] or [L3, L8-9] where it is an item or sentence.
 Keep unchanged anything that is correct. Do not rewrite for style. Do not make changes you cannot justify with a line number.
 
+Also look for words in the TEXT that are clearly wrong because the speech-to-text misheard them (a misspelled name, a word that makes no sense in context, a word that the same text spells correctly elsewhere). Report each as a text fix: the line number, "find" = the exact wrong word or short phrase as it appears in that line (copy it character for character; only the wrong words, not their neighbours), "replace" = the correct text, and "why" naming the line or the context that shows the right form. Report only fixes you are confident about; do not rewrite style, grammar or punctuation, and do not touch lines that are merely headers or speech bubbles. At most 30.
+
 Also decide the final confidence: "HIGH" only if, after your corrections, the draft is fully supported and complete AND the text itself looks clean; "MEDIUM" if the text has noticeable garbling/mishearings or the draft needed many corrections; "LOW" if the text is too short, broken or unclear to support a reliable summary.
 
 OUTPUT: exactly one JSON object, no markdown:
 {
  "checked": <number of draft items and sentences you checked>,
  "ops": [{"field": "events", "i": 3, "op": "replace", "name": "", "role": "", "text": "...", "why": "text says X in [L14], draft said Y"}],
+ "textFixes": [{"line": 100, "find": "pothole", "replace": "potholed", "why": "spelled 'potholed' in L359"}],
  "textIssues": ["extra suspicious lines you noticed, e.g. L12: probably a mishearing of ..."],
  "confidence": "HIGH" | "MEDIUM" | "LOW",
  "verdict": "one short sentence on how reliable the draft was"
@@ -253,7 +256,10 @@ Deno.serve(async (req) => {
         added: res.done.filter((o) => o.op === 'add').map((o) => ({ at: o.field, now: o.name ? `${o.name}: ${str(o.text)}` : str(o.text), why: str(o.why) })),
         skipped: res.skipped.length,
       };
-      return json({ summary: sum, confidence, report });
+      // 원문 고침 제안: find 가 그 줄에 실제로 있는 것만 받는다
+      const textFixes = arr(j.textFixes).map((x) => x as Record<string, unknown>).filter((x) => { const ln = Math.round(Number(x.line)); const f = str(x.find), r = str(x.replace); return ln >= 1 && ln <= L.length && f.length >= 2 && f.length <= 80 && f !== r && r.length > 0 && L[ln - 1].includes(f); })
+        .map((x) => ({ line: Math.round(Number(x.line)), find: str(x.find), replace: str(x.replace), why: str(x.why) })).slice(0, 30);
+      return json({ summary: sum, confidence, report, textFixes });
     }
     return json({ error: '알 수 없는 요청이에요' }, 400);
   } catch (e) {

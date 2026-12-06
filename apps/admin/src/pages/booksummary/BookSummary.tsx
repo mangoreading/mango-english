@@ -21,6 +21,8 @@ interface Cut { from: number; to: number; count: number; preview: string[]; remo
 interface PF { applied: Fix[]; pending: Fix[]; canonical?: { title?: string; author?: string; characters?: string[] }; sttModel?: string; cleanup?: Cut }
 const emptyPF = (): PF => ({ applied: [], pending: [] });
 const fixPF = (x: Partial<PF> | undefined): PF => ({ applied: x?.applied ?? [], pending: x?.pending ?? [], canonical: x?.canonical, sttModel: x?.sttModel, cleanup: x?.cleanup });
+/** 새 제안을 확인 목록에 더한다(이미 있거나 원문에 없는 것은 뺀다) */
+const mergePending = (p: PF, fixes: Fix[], text: string): PF => ({ ...p, pending: [...p.pending, ...fixes.filter((f) => text.includes(f.find) && !p.pending.some((x) => x.find === f.find && x.replace === f.replace) && !p.applied.some((x) => x.find === f.find && x.replace === f.replace))] });
 const replaceAll = (t: string, a: string, b: string) => t.split(a).join(b);
 /** 확실한 이름·철자 교정은 바로 적용하고, 나머지는 사람이 확인할 목록으로 둔다 */
 function applyProof(text: string, fixes: Fix[]): { text: string; applied: Fix[]; pending: Fix[] } {
@@ -121,28 +123,29 @@ export function BookSummary() {
   async function persist(code: string, v: { text: string; sum: Sum; conf: Conf; audio: string; pf?: PF }): Promise<boolean> {
     const now = new Date().toISOString();
     if (!offline) {
-      const { error } = await supabase.from('book_summaries').upsert({ code, confidence: v.conf, audio_name: v.audio, book_text: v.text, summary: v.sum, proofread: v.pf ?? pf, updated_at: now }, { onConflict: 'code' });
+      const { error } = await supabase.from('book_summaries').upsert({ code, confidence: v.conf, audio_name: v.audio, book_text: v.text, summary: v.sum, ...(v.pf ? { proofread: v.pf } : {}), updated_at: now }, { onConflict: 'code' });
       if (error) { setMsg({ t: 'err', s: '저장하지 못했어요: ' + error.message }); return false; }
     }
     setMeta((m) => ({ ...m, [code]: { confidence: v.conf, audio_name: v.audio, has_text: !!v.text, has_sum: hasSum(v.sum), updated_at: now } })); setUpd(now); return true;
   }
   /** 요약 만들기 3단계: ① 줄 번호 근거가 붙은 요약 → ② 원문과 다시 대조(고침·삭제·추가) → ③ 웹에서 책 정보 확인(실패해도 요약은 유지) */
-  async function makeSummary(b: BookRow, t: string): Promise<{ sum: Sum; conf: Conf; note: string }> {
+  async function makeSummary(b: BookRow, t: string): Promise<{ sum: Sum; conf: Conf; note: string; fixes: Fix[] }> {
     const base = { title: b.title, series: b.series, level: b.level, lexile: b.lexile, text: sentences(t) };
     const call = async <T,>(body: Record<string, unknown>): Promise<T> => { const { data, error } = await supabase.functions.invoke('book-summary', { body: { ...base, ...body } }); if (error) throw new Error(await fnError(error)); return data as T; };
     setBusy('① 요약을 뽑는 중… (원문 줄마다 근거를 붙여요)');
     const a = await call<{ summary?: Partial<Sum>; confidence?: Conf; noEvidence?: number }>({ mode: 'summary' }); if (!a.summary) throw new Error('요약을 받지 못했어요');
-    let sum = fix(a.summary); let conf = (['HIGH', 'MEDIUM', 'LOW'].includes(String(a.confidence)) ? a.confidence : 'MEDIUM') as Conf; let note = '';
+    let sum = fix(a.summary); let conf = (['HIGH', 'MEDIUM', 'LOW'].includes(String(a.confidence)) ? a.confidence : 'MEDIUM') as Conf; let note = ''; let fixes: Fix[] = [];
     try {
       setBusy('② 원문과 한 줄씩 대조해 확인하는 중…');
-      const v = await call<{ summary?: Partial<Sum>; confidence?: Conf; report?: Report }>({ mode: 'verify', summary: sum });
+      const v = await call<{ summary?: Partial<Sum>; confidence?: Conf; report?: Report; textFixes?: { line: number; find: string; replace: string; why: string }[] }>({ mode: 'verify', summary: sum });
+      fixes = (v.textFixes ?? []).map((x) => ({ find: x.find, replace: x.replace, type: 'spelling' as const, certainty: 'check' as const, reason: `${x.why} (L${x.line})`, source: '원문 대조' }));
       if (v.summary) { sum = fix(v.summary); sum.report = v.report; if (['HIGH', 'MEDIUM', 'LOW'].includes(String(v.confidence))) conf = v.confidence as Conf; const r = v.report; if (r) note += ` 검증: 고침 ${r.fixed.length} · 삭제 ${r.removed.length} · 추가 ${r.added.length}.`; }
     } catch (e) { note += ' (검증 단계 실패: ' + (e as Error).message + ' — 검증 전 요약이에요. [재생성]으로 다시 해 보세요.)'; if (conf === 'HIGH') conf = 'MEDIUM'; }
     try {
       setBusy('③ 웹에서 책 정보를 확인하는 중…');
       const r = await call<{ info?: Info }>({ mode: 'info' }); if (r.info) sum.info = r.info;
     } catch (e) { note += ' (책 정보 확인 실패: ' + (e as Error).message + ')'; }
-    return { sum, conf, note };
+    return { sum, conf, note, fixes };
   }
 
   /** 음원 올리기 → 책 원문(Text) 저장 → 요약 만들기·저장 */
@@ -163,7 +166,7 @@ export function BookSummary() {
       try { const r = await proofread(book, t1); const a = applyProof(t1, r.fixes); tt = a.text; npf = { applied: a.applied, pending: a.pending, canonical: r.canonical, sttModel: npf.sttModel }; note += ` 이름·철자 ${a.applied.length}건을 자동 교정했고, 확인이 필요한 ${a.pending.length}건은 Book Text 보기에서 볼 수 있어요.`; }
       catch (e) { note += ` (웹 검색 교정은 건너뛰었어요: ${(e as Error).message})`; }
       setText(tt); setAudio(names); setFiles([]); setPf(npf); if (!(await persist(code, { text: tt, sum, conf, audio: names, pf: npf }))) return;
-      const r = await makeSummary(book, tt);
+      const r = await makeSummary(book, tt); npf = mergePending(npf, r.fixes, tt); setPf(npf);
       setSum(r.sum); setConf(r.conf); if (await persist(code, { text: tt, sum: r.sum, conf: r.conf, audio: names, pf: npf })) setMsg({ t: 'ok', s: 'Book Text와 요약을 만들어 저장했어요.' + note + r.note });
     } catch (e) { setMsg({ t: 'err', s: (e as Error).message }); } finally { setBusy(''); }
   }
@@ -171,8 +174,8 @@ export function BookSummary() {
     if (!book || !text) return setMsg({ t: 'err', s: '먼저 음원을 올려 Book Text를 만들어 주세요.' });
     if (!window.confirm('Book Text를 바탕으로 요약을 다시 만들까요? 지금 요약은 바뀌어요.')) return;
     try {
-      const tr = trimRepeat(text); const tx = tr.cut ? tr.text : text; const np: PF = tr.cut ? { ...pf, cleanup: tr.cut } : pf; // 같은 낭독이 두 번 들어 있으면 뒤쪽 반복을 먼저 뺀다
-      const r = await makeSummary(book, tx); setSum(r.sum); setConf(r.conf); if (tr.cut) { setText(tx); setPf(np); }
+      const tr = trimRepeat(text); const tx = tr.cut ? tr.text : text; const np0: PF = tr.cut ? { ...pf, cleanup: tr.cut } : pf; // 같은 낭독이 두 번 들어 있으면 뒤쪽 반복을 먼저 뺀다
+      const r = await makeSummary(book, tx); const np = mergePending(np0, r.fixes, tx); setSum(r.sum); setConf(r.conf); setPf(np); if (tr.cut) setText(tx);
       if (await persist(book.code, { text: tx, sum: r.sum, conf: r.conf, audio, pf: np })) setMsg({ t: 'ok', s: '요약을 다시 만들었어요.' + (tr.cut ? ` 같은 낭독이 두 번 들어 있어 뒤쪽 ${tr.cut.count}줄(L${tr.cut.from}–${tr.cut.to})을 뺐어요.` : '') + r.note });
     }
     catch (e) { setMsg({ t: 'err', s: (e as Error).message }); } finally { setBusy(''); }
@@ -198,8 +201,8 @@ export function BookSummary() {
     let ok = 0;
     for (const [i, b] of todo.entries()) {
       try {
-        setBusy(`요약 만드는 중… ${i + 1}/${todo.length}`); const { data } = await supabase.from('book_summaries').select('book_text,audio_name').eq('code', b.code).maybeSingle();
-        const r = await makeSummary(b, data?.book_text ?? ''); if (await persist(b.code, { text: data?.book_text ?? '', sum: r.sum, conf: r.conf, audio: data?.audio_name ?? '' })) ok++;
+        setBusy(`요약 만드는 중… ${i + 1}/${todo.length}`); const { data } = await supabase.from('book_summaries').select('book_text,audio_name,proofread').eq('code', b.code).maybeSingle();
+        const r = await makeSummary(b, data?.book_text ?? ''); const np = mergePending(fixPF(data?.proofread), r.fixes, data?.book_text ?? ''); if (await persist(b.code, { text: data?.book_text ?? '', sum: r.sum, conf: r.conf, audio: data?.audio_name ?? '', pf: np })) ok++;
       } catch (e) { setMsg({ t: 'err', s: `${b.title}: ${(e as Error).message}` }); break; }
     }
     setBusy(''); if (ok) setMsg({ t: 'ok', s: `${ok}권의 요약을 만들었어요.` }); if (sel) open(sel);
