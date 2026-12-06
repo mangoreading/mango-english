@@ -1,28 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import '../../mf/mf-pages.css';
 import { supabase } from '../../shared/supabase';
+import { AudioTab, GuideTab, LIST_KEYS, ListTab, migrate, migrateAudio, migrateGuide, type AFile, type Guide, type Item, type ListKey, type Mode } from './ContentTabs';
 
 /** 상품·컨텐츠 > Book/컨텐츠 — Book 목록과 컨텐츠 등록(Info·Guide·Vocab·음원·Quiz·WRT·SPK) 팝업.
  *  Supabase(catalog_books)에 저장한다. 서버를 못 읽으면 브라우저(localStorage) 예시 데이터로 보여 준다. */
-type ListKey = 'vocab' | 'quiz' | 'wsent' | 'wq' | 'wrpt' | 'ssent' | 'sdlg';
-type Item = Record<string, string>;
 interface Book {
   code: string; title: string; series: string; img: string; genre: 'Fiction' | 'Nonfiction'; theme: string; author: string; publisher: string;
   level: string; ar: number; lexile: number; pages: number; year: number; use: boolean; reg: string; updated: string;
-  guide: { summary: string; topic: string; questions: string }; audio: { url: string; file: string };
+  guide: Guide; audio: { files: AFile[] };
   lists: Record<ListKey, Item[]>;
 }
-interface Field { k: string; label: string; area?: boolean; opts?: string[] }
-const LISTS: Record<ListKey, { label: string; hint: string; fields: Field[] }> = {
-  vocab: { label: 'Vocab', hint: '책에 나오는 핵심 단어를 등록해요.', fields: [{ k: 'word', label: '단어' }, { k: 'meaning', label: '뜻' }, { k: 'example', label: '예문', area: true }] },
-  quiz: { label: 'Quiz', hint: '4지선다 문항이에요.', fields: [{ k: 'q', label: '문제', area: true }, { k: 'a', label: '보기 1' }, { k: 'b', label: '보기 2' }, { k: 'c', label: '보기 3' }, { k: 'd', label: '보기 4' }, { k: 'ans', label: '정답', opts: ['1', '2', '3', '4'] }, { k: 'exp', label: '해설' }] },
-  wsent: { label: 'WRT Sentence', hint: '따라 쓰거나 바꿔 쓸 문장이에요.', fields: [{ k: 'sentence', label: '문장', area: true }, { k: 'meaning', label: '뜻' }] },
-  wq: { label: 'WRT Question', hint: '책을 읽고 답을 쓰는 질문이에요.', fields: [{ k: 'q', label: '질문', area: true }, { k: 'sample', label: '예시 답', area: true }] },
-  wrpt: { label: 'WRT Book RPT', hint: '독후감(Book Report) 작성 안내예요.', fields: [{ k: 'prompt', label: '작성 안내', area: true }] },
-  ssent: { label: 'SPK Sentence', hint: '소리 내어 말해 볼 문장이에요.', fields: [{ k: 'sentence', label: '문장', area: true }, { k: 'meaning', label: '뜻' }] },
-  sdlg: { label: 'SPK 대화문', hint: '한 줄에 한 사람씩 "A: …" 형식으로 써요.', fields: [{ k: 'title', label: '제목' }, { k: 'lines', label: '대화', area: true }] },
-};
-const LIST_KEYS = Object.keys(LISTS) as ListKey[];
 type TabKey = 'info' | 'guide' | 'vocab' | 'audio' | 'quiz' | 'wsent' | 'wq' | 'wrpt' | 'ssent' | 'sdlg';
 const TABS: [TabKey, string][] = [['info', 'Info'], ['guide', 'Guide'], ['vocab', 'Vocab'], ['audio', 'Book음원'], ['quiz', 'Quiz'], ['wsent', 'WRT Sentence'], ['wq', 'WRT Question'], ['wrpt', 'WRT Book RPT'], ['ssent', 'SPK Sentence'], ['sdlg', 'SPK 대화문']];
 /** 목록 컬럼: dot = 등록 여부(●/○), 그 밖에는 등록된 개수 한 개 */
@@ -34,10 +22,10 @@ const KEY = 'mango-english-bookcontents-v1';
 const today = () => { const d = new Date(); return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`; };
 const SIR = 'Step Into Reading (2)', ICR = 'I Can Read (My First)';
 const emptyLists = (): Record<ListKey, Item[]> => ({ vocab: [], quiz: [], wsent: [], wq: [], wrpt: [], ssent: [], sdlg: [] });
-const blankBook = (level = '1-A'): Book => ({ code: '', title: '', series: '', img: '', genre: 'Fiction', theme: '', author: '', publisher: '', level, ar: 0, lexile: 0, pages: 0, year: 0, use: true, reg: today(), updated: '', guide: { summary: '', topic: '', questions: '' }, audio: { url: '', file: '' }, lists: emptyLists() });
+const blankBook = (level = '1-A'): Book => ({ code: '', title: '', series: '', img: '', genre: 'Fiction', theme: '', author: '', publisher: '', level, ar: 0, lexile: 0, pages: 0, year: 0, use: true, reg: today(), updated: '', guide: { video: '', en: '', ko: '' }, audio: { files: [] }, lists: emptyLists() });
 const hasInfo = (b: Book) => !!(b.title && b.series && b.theme);
-const hasGuide = (b: Book) => !!(b.guide.summary || b.guide.topic || b.guide.questions);
-const hasAudio = (b: Book) => !!(b.audio.url || b.audio.file);
+const hasGuide = (b: Book) => !!(b.guide.video || b.guide.en || b.guide.ko);
+const hasAudio = (b: Book) => b.audio.files.length > 0;
 const count = (b: Book, k: TabKey): number => (k === 'info' ? +hasInfo(b) : k === 'guide' ? +hasGuide(b) : k === 'audio' ? +hasAudio(b) : b.lists[k as ListKey].length);
 const total = (b: Book) => COLS.reduce((t, [k]) => t + count(b, k), 0);
 
@@ -55,24 +43,27 @@ function seed(): Book[] {
   return RAW.map(([code, title, series, genre, level, ar, lexile], i) => {
     const b = { ...blankBook(level), code, title, series, genre: genre as Book['genre'], ar, lexile, reg: '2026.02.27', updated: '2026.02.27 09:00' };
     if (i < 9) { // 앞의 몇 권만 예시 컨텐츠를 채워 둔다 (실제 책 내용이 아니라 자리표시 예시)
-      b.theme = '(예시) 주제'; b.guide = { summary: '(예시) 책 소개', topic: '(예시) 핵심 주제', questions: '(예시) 토론 질문' };
-      b.audio = { url: '', file: '(예시) audio.mp3' };
+      b.theme = '(예시) 주제'; b.guide = { video: '', en: '(예시) Guide text', ko: '(예시) 가이드 글' };
+      b.audio = { files: [{ name: '(예시) 001', url: '', sec: 24 }, { name: '(예시) 002', url: '', sec: 30 }] };
       const n = (k: ListKey, c: number, f: (j: number) => Item) => { b.lists[k] = Array.from({ length: c }, (_, j) => f(j + 1)); };
-      n('vocab', 7 + (i % 3), (j) => ({ word: `(예시) word ${j}`, meaning: '', example: '' })); n('quiz', 5, (j) => ({ q: `(예시) 문제 ${j}`, a: '', b: '', c: '', d: '', ans: '1', exp: '' }));
-      n('wsent', 5, (j) => ({ sentence: `(예시) 문장 ${j}`, meaning: '' })); n('wq', 5, (j) => ({ q: `(예시) 질문 ${j}`, sample: '' })); n('wrpt', 5, (j) => ({ prompt: `(예시) 안내 ${j}` }));
-      n('ssent', 5, (j) => ({ sentence: `(예시) 문장 ${j}`, meaning: '' })); n('sdlg', 7, (j) => ({ title: `(예시) 대화 ${j}`, lines: 'A: \nB: ' }));
+      n('vocab', 7 + (i % 3), (j) => ({ word: `(예시) word ${j}`, pos: 'NOUN', meaning: '(예시) 뜻', def: '', syn: '', ex: '', exKo: '' })); n('quiz', 5, (j) => ({ q: `(예시) 문제 ${j}`, a: '', b: '', c: '', d: '', ans: 'a', exp: '', quote: '' }));
+      n('wsent', 5, (j) => ({ sentence: `(예시) 문장 ${j}`, meaning: '' })); n('wq', 5, (j) => ({ type: 'main', q: `(예시) 질문 ${j}`, a: '' })); n('wrpt', 5, (j) => ({ text: `(예시) 문장 ${j}` }));
+      n('ssent', 5, (j) => ({ sentence: `(예시) 문장 ${j}`, meaning: '' })); n('sdlg', 7, (j) => ({ a: `(예시) 질문 ${j}`, b: '(예시) 대답' }));
     }
     return b;
   });
 }
+/** 예전에 저장된 모양(guide·audio·목록 항목)을 새 모양으로 바꾼다 */
+const normLists = (l: Partial<Record<ListKey, Item[]>> | undefined) => Object.fromEntries(LIST_KEYS.map((k) => [k, (l?.[k] ?? []).map((it) => migrate(k, it))])) as Record<ListKey, Item[]>;
+const normBook = (b: Book): Book => ({ ...b, guide: migrateGuide(b.guide as never), audio: migrateAudio(b.audio as never), lists: normLists(b.lists) });
 function load(): { books: Book[]; series: string[] } {
-  try { const j = JSON.parse(localStorage.getItem(KEY) ?? 'null'); if (j?.books) return j; } catch { /* 읽지 못하면 예시로 시작 */ }
+  try { const j = JSON.parse(localStorage.getItem(KEY) ?? 'null'); if (j?.books) return { ...j, books: j.books.map(normBook) }; } catch { /* 읽지 못하면 예시로 시작 */ }
   const books = seed(); return { books, series: [...new Set(books.map((b) => b.series).filter(Boolean))] };
 }
 
-type Row = { code: string; level: string; title: string; series: string; genre: string; theme: string; author: string; publisher: string; ar: number | null; lexile: number | null; pages: number | null; year: number | null; use: boolean; img: string; content: { guide?: Book['guide']; audio?: Book['audio']; lists?: Partial<Record<ListKey, Item[]>> }; reg: string; updated_at: string };
+type Row = { code: string; level: string; title: string; series: string; genre: string; theme: string; author: string; publisher: string; ar: number | null; lexile: number | null; pages: number | null; year: number | null; use: boolean; img: string; content: { guide?: unknown; audio?: unknown; lists?: Partial<Record<ListKey, Item[]>> }; reg: string; updated_at: string };
 const fmt = (iso: string, time: boolean) => { const d = new Date(iso); const p = (x: number) => String(x).padStart(2, '0'); return `${d.getFullYear()}.${p(d.getMonth() + 1)}.${p(d.getDate())}${time ? ` ${p(d.getHours())}:${p(d.getMinutes())}` : ''}`; };
-const fromRow = (r: Row): Book => ({ ...blankBook(r.level), code: r.code, title: r.title, series: r.series, genre: r.genre === 'Nonfiction' ? 'Nonfiction' : 'Fiction', theme: r.theme, author: r.author, publisher: r.publisher, ar: r.ar ?? 0, lexile: r.lexile ?? 0, pages: r.pages ?? 0, year: r.year ?? 0, use: r.use, img: r.img, reg: fmt(r.reg, false), updated: fmt(r.updated_at, true), guide: r.content?.guide ?? { summary: '', topic: '', questions: '' }, audio: r.content?.audio ?? { url: '', file: '' }, lists: { ...emptyLists(), ...(r.content?.lists ?? {}) } });
+const fromRow = (r: Row): Book => ({ ...blankBook(r.level), code: r.code, title: r.title, series: r.series, genre: r.genre === 'Nonfiction' ? 'Nonfiction' : 'Fiction', theme: r.theme, author: r.author, publisher: r.publisher, ar: r.ar ?? 0, lexile: r.lexile ?? 0, pages: r.pages ?? 0, year: r.year ?? 0, use: r.use, img: r.img, reg: fmt(r.reg, false), updated: fmt(r.updated_at, true), guide: migrateGuide(r.content?.guide as never), audio: migrateAudio(r.content?.audio as never), lists: normLists(r.content?.lists) });
 const toRow = (b: Book) => ({ code: b.code, level: b.level, title: b.title, series: b.series, genre: b.genre, theme: b.theme, author: b.author, publisher: b.publisher, ar: b.ar || null, lexile: b.lexile || null, pages: b.pages || null, year: b.year || null, use: b.use, img: b.img, content: { guide: b.guide, audio: b.audio, lists: b.lists }, updated_at: new Date().toISOString() });
 async function fetchAll(): Promise<Book[] | null> {
   const out: Row[] = [];
@@ -179,6 +170,8 @@ function ContentsPopup({ remote, db, setDb, startCode, onClose, note }: { remote
   const [orig, setOrig] = useState<string | null>(first ? first.code : null); // null = 새 책
   const [d, setD] = useState<Book>(first ? structuredClone(first) : blankBook('1-A'));
   const [tab, setTab] = useState<TabKey>('info'); const tabsRef = useRef<HTMLDivElement>(null);
+  const [mode, setMode] = useState<Mode>('ADVANCED'); const [editing, setEditing] = useState(false); // BASIC/ADVANCED 선택, 목록 편집 중 여부
+  useEffect(() => setEditing(false), [tab, orig]);
   const [page, setPage] = useState(1); const [err, setErr] = useState(''); const [newSeries, setNewSeries] = useState<string | null>(null);
   const saved = orig ? db.books.find((b) => b.code === orig) : undefined;
   const dirty = JSON.stringify(d) !== JSON.stringify(saved ?? blankBook(d.level)) ;
@@ -233,19 +226,6 @@ function ContentsPopup({ remote, db, setDb, startCode, onClose, note }: { remote
       <Row label="사용여부"><div className="radios"><label><input type="radio" checked={d.use} onChange={() => up('use', true)} />사용</label><label><input type="radio" checked={!d.use} onChange={() => up('use', false)} />미사용</label></div></Row>
       <Row label="등록일"><div className="inl"><input readOnly value={d.updated || d.reg} /><span className="hint" style={{ whiteSpace: 'nowrap' }}>*Last Update</span></div></Row>
     </div>);
-  const guide = (
-    <div className="form">
-      <Row label="책 소개"><textarea value={d.guide.summary} onChange={(e) => up('guide', { ...d.guide, summary: e.target.value })} /></Row>
-      <Row label="핵심 주제"><textarea value={d.guide.topic} onChange={(e) => up('guide', { ...d.guide, topic: e.target.value })} /></Row>
-      <Row label="토론 질문"><textarea placeholder="한 줄에 질문 하나씩" value={d.guide.questions} onChange={(e) => up('guide', { ...d.guide, questions: e.target.value })} /></Row>
-    </div>);
-  const audio = (
-    <div className="form">
-      <Row label="음원 주소"><input placeholder="https://…" value={d.audio.url} onChange={(e) => up('audio', { ...d.audio, url: e.target.value })} /></Row>
-      <Row label="음원 파일"><div className="inl"><input readOnly value={d.audio.file} placeholder="선택한 파일 이름" /><label className="btn-gray bc-sm" style={{ cursor: 'pointer' }}>불러오기<input type="file" accept="audio/*" hidden onChange={(e) => { const fl = e.target.files?.[0]; if (fl) up('audio', { ...d.audio, file: fl.name }); }} /></label></div>
-        <span className="hint">지금은 파일 이름만 기록해요. 실제 파일 업로드는 Supabase 연동 때 붙입니다.</span></Row>
-    </div>);
-
   return (
     <div className="bc-modal" role="dialog" aria-modal="true" aria-label="컨텐츠 관리">
       <div className="bc-head"><b>컨텐츠 관리</b><button type="button" aria-label="닫기" onClick={tryClose}>✕</button></div>
@@ -262,31 +242,16 @@ function ContentsPopup({ remote, db, setDb, startCode, onClose, note }: { remote
           <Pager total={levelBooks.length} page={cur} pages={pages} size={PS} setPage={setPage} /></section>
         <section className="bc-col bc-ed"><h3>Book 컨텐츠 등록{!orig && <span className="muted" style={{ fontSize: 12, marginLeft: 8 }}>새 책</span>}</h3>
           <div className="bc-tabwrap"><button type="button" className="bc-arr" aria-label="이전 탭" onClick={() => tabsRef.current?.scrollBy({ left: -160, behavior: 'smooth' })}>‹</button><div className="bc-tabs" ref={tabsRef}>{TABS.map(([k, n]) => <button key={k} type="button" className={k === tab ? 'on' : ''} onClick={() => setTab(k)}>{n}{k !== 'info' && k !== 'guide' && k !== 'audio' && d.lists[k as ListKey].length > 0 && <small>{d.lists[k as ListKey].length}</small>}</button>)}</div><button type="button" className="bc-arr" aria-label="다음 탭" onClick={() => tabsRef.current?.scrollBy({ left: 160, behavior: 'smooth' })}>›</button></div>
-          <div className="bc-edit">{tab === 'info' ? info : tab === 'guide' ? guide : tab === 'audio' ? audio : <ListEditor k={tab as ListKey} items={d.lists[tab as ListKey]} onChange={(items) => up('lists', { ...d.lists, [tab]: items })} />}</div></section>
+          <div className="bc-edit">{tab === 'info' ? info : tab === 'guide' ? <GuideTab g={d.guide} onChange={(g) => up('guide', g)} /> : tab === 'audio' ? <AudioTab files={d.audio.files} onChange={(files) => up('audio', { files })} />
+            : <ListTab k={tab as ListKey} items={d.lists[tab as ListKey]} mode={mode} setMode={setMode} edit={editing} onChange={(items) => up('lists', { ...d.lists, [tab]: items })} />}</div>
+          {tab !== 'info' && tab !== 'audio' && <div className="ct-actions">
+            {tab === 'sdlg' && <><button type="button" className="ct-b teal" onClick={() => note('SPK Test(저)는 연동 준비 중이에요.')}>SPK Test(저)</button><button type="button" className="ct-b teal" onClick={() => note('SPK Test(고)는 연동 준비 중이에요.')}>SPK Test(고)</button></>}
+            <button type="button" className="ct-b ai" onClick={() => note('AI 재생성은 Book Summary를 바탕으로 만들도록 연동 준비 중이에요.')}>AI 재생성</button>
+            {tab !== 'guide' && <button type="button" className="ct-b teal" onClick={() => setEditing(!editing)}>{editing ? '편집 완료' : '목록 편집'}</button>}</div>}
+        </section>
       </div>
       <div className="bc-foot"><button type="button" className="bc-del" disabled={!orig} onClick={remove}>삭제</button>{err && <span className="hint bad">{err}</span>}<span style={{ flex: 1 }} /><button type="button" className="btn-save" onClick={save}>저장</button></div>
     </div>
   );
 }
 const Row = ({ label, children }: { label: string; children: React.ReactNode }) => <div className="frow"><div className="lab">{label}</div><div className="fv">{children}</div></div>;
-
-function ListEditor({ k, items, onChange }: { k: ListKey; items: Item[]; onChange: (i: Item[]) => void }) {
-  const cfg = LISTS[k];
-  const set = (i: number, key: string, v: string) => onChange(items.map((it, j) => (j === i ? { ...it, [key]: v } : it)));
-  const add = () => onChange([...items, Object.fromEntries(cfg.fields.map((f) => [f.k, f.opts ? f.opts[0] : '']))]);
-  return (
-    <div className="bc-list">
-      <p className="hint">{cfg.hint} · 등록 <b>{items.length}</b>개</p>
-      {items.map((it, i) => (
-        <div key={i} className="bc-item"><div className="bc-item-h"><b>{i + 1}</b><span style={{ flex: 1 }} />
-          <button type="button" disabled={i === 0} onClick={() => { const a = [...items]; [a[i - 1], a[i]] = [a[i], a[i - 1]]; onChange(a); }}>↑</button>
-          <button type="button" disabled={i === items.length - 1} onClick={() => { const a = [...items]; [a[i + 1], a[i]] = [a[i], a[i + 1]]; onChange(a); }}>↓</button>
-          <button type="button" onClick={() => onChange(items.filter((_, j) => j !== i))}>삭제</button></div>
-          {cfg.fields.map((fl) => <div key={fl.k} className="bc-fld"><label>{fl.label}</label>
-            {fl.opts ? <select value={it[fl.k] ?? fl.opts[0]} onChange={(e) => set(i, fl.k, e.target.value)}>{fl.opts.map((o) => <option key={o}>{o}</option>)}</select>
-              : fl.area ? <textarea value={it[fl.k] ?? ''} onChange={(e) => set(i, fl.k, e.target.value)} /> : <input value={it[fl.k] ?? ''} onChange={(e) => set(i, fl.k, e.target.value)} />}</div>)}
-        </div>))}
-      <button type="button" className="btn-outline" onClick={add}>＋ 추가</button>
-    </div>
-  );
-}

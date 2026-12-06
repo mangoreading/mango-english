@@ -391,3 +391,40 @@ h3 + .mx-sec { border-top:0; padding-top:6px; }
 .mf-page .bs-files span { border:1px solid var(--line, #e5e7eb); background:#fff; border-radius:4px; padding:1px 6px; } .mf-page .bs-files span b { font-weight:600; }
 .mf-page .bs-files span.cut { border-color:#dc2626; background:#fef2f2; color:#b42318; } .mf-page .bs-files span.part { border-color:#f59e0b; background:#fffbeb; }
 .mf-page .bs-ok { margin:8px 0; padding:8px 10px; border-left:4px solid #059669; background:#ecfdf5; color:#065f46; display:flex; flex-direction:column; gap:3px; font-size:12.5px; }
+
+/* Book/컨텐츠 > 컨텐츠 관리 팝업의 탭 화면(Guide·Vocab·음원·Quiz·WRT·SPK) */
+.mf-page .ct-form { border-top:1px solid var(--line); } .mf-page .ct-r { display:grid; grid-template-columns:96px minmax(0,1fr); border-bottom:1px solid var(--line); }
+.mf-page .ct-l { background:#e8f3f1; font-weight:700; padding:12px; display:flex; align-items:flex-start; font-size:13.5px; line-height:1.35; } .mf-page .ct-v { padding:10px 0 10px 14px; min-width:0; }
+.mf-page .ct-video { width:100%; max-height:300px; background:#000; border-radius:6px; display:block; } .mf-page .ct-novideo { height:120px; display:flex; align-items:center; justify-content:center; background:#f3f4f6; color:var(--ink-3); border-radius:6px; }
+.mf-page .ct-inl { display:flex; gap:8px; margin-top:8px; align-items:center; } .mf-page .ct-inl input { flex:1; min-width:0; height:36px; border:1px solid var(--line); border-radius:4px; padding:0 10px; }
+.mf-page .ct-ta { width:100%; box-sizing:border-box; border:1px solid var(--line); border-radius:4px; padding:10px; line-height:1.5; resize:vertical; font:inherit; }
+.mf-page .ct-v .hint { display:block; margin-top:6px; }
+.mf-page .ct-grip { color:#8a93a2; cursor:grab; user-select:none; padding:0 6px; font-size:15px; } .mf-page .ct-grip:active { cursor:grabbing; }
+.mf-page .ct-del { background:none; border:0; cursor:pointer; color:#e11d48; font-size:15px; padding:2px 4px; }
+.mf-page .ct-arow { display:flex; align-items:center; gap:8px; padding:7px 4px; border:1px solid var(--line); border-radius:4px; margin-bottom:5px; background:#fff; } .mf-page .ct-arow b { width:18px; text-align:center; }
+.mf-page .ct-play { width:26px; height:26px; border:0; background:none; cursor:pointer; font-size:15px; } .mf-page .ct-an { min-width:46px; max-width:110px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.mf-page .ct-pbar { flex:1; height:6px; border-radius:3px; background:#d9dce2; overflow:hidden; min-width:40px; } .mf-page .ct-pbar i { display:block; height:100%; background:var(--teal); }
+.mf-page .ct-time { font-size:12px; color:var(--ink-2); white-space:nowrap; }
+.mf-page .ct-empty { padding:24px 0; text-align:center; color:var(--ink-3); }
+.mf-page .ct-list { display:flex; flex-direction:column; min-height:0; }
+.mf-page .ct-bar { display:flex; align-items:center; gap:14px; padding:6px 2px 8px; border-bottom:2px solid #6b7280; font-size:13.5px; }
+.mf-page .ct-rd { display:flex; align-items:center; gap:5px; cursor:pointer; } .mf-page .ct-rd input { accent-color:var(--teal); margin:0; width:16px; height:16px; }
+.mf-page .ct-vw { background:none; border:0; cursor:pointer; color:var(--ink-3); font-size:13.5px; } .mf-page .ct-vw.on { color:var(--teal); font-weight:700; }
+.mf-page .ct-body { padding:0; }
+.mf-page .ct-line { display:flex; align-items:center; gap:10px; padding:11px 2px; border-bottom:1px solid var(--line); } .mf-page .ct-line > b { min-width:22px; }
+.mf-page .ct-line .ct-w { min-width:120px; max-width:140px; } .mf-page .ct-line > span:last-child { flex:1; }
+.mf-page .ct-vfull { display:flex; gap:10px; padding:12px 2px; border-bottom:1px solid var(--line); line-height:1.5; font-size:13.5px; } .mf-page .ct-vfull .ct-w { font-size:15px; }
+.mf-page .ct-s { font-size:13px; } .mf-page .ct-s.q { color:var(--ink-3); font-style:italic; }
+.mf-page .ct-q { border-bottom:1px solid var(--line); } .mf-page .ct-qh { display:flex; align-items:center; gap:10px; padding:11px 2px; cursor:pointer; } .mf-page .ct-qh b { min-width:28px; }
+.mf-page .ct-qb { padding:0 8px 12px 56px; display:flex; flex-direction:column; gap:3px; font-size:13.5px; } .mf-page .ct-qb .ok { color:#d92d3a; font-weight:700; }
+.mf-page .ct-tb { width:100%; border-collapse:collapse; font-size:13.5px; border-top:2px solid #374151; } .mf-page .ct-tb th { background:#edf6f8; padding:10px 6px; border-bottom:2px solid #374151; text-align:center; }
+.mf-page .ct-tb td { padding:10px 6px; border-bottom:1px solid var(--line); vertical-align:middle; } .mf-page .ct-tb td:nth-child(n+3) { text-align:left; } .mf-page .ct-tb td:nth-child(2), .mf-page .ct-tb td:last-child { text-align:center; }
+.mf-page .ct-tb td.ct-tg { white-space:nowrap; width:1%; padding-left:2px; padding-right:0; } .mf-page .ct-tb td.l { text-align:left; }
+.mf-page table.ct-tb th:last-child { background:#edf6f8; }
+.mf-page .ct-ans { border-top:1px solid var(--line); margin-top:6px; padding-top:6px; } .mf-page .ct-badge { display:inline-block; background:var(--teal); color:#fff; font-weight:700; font-size:12px; padding:2px 10px; border-radius:6px; } .mf-page .ct-badge.sub { background:#eceff3; color:#555; }
+.mf-page .ct-new { margin:14px 0 6px; width:100%; height:44px; border:1px solid var(--teal); background:#fff; color:var(--teal); font-weight:700; font-size:16px; border-radius:6px; cursor:pointer; }
+.mf-page .ct-card { border:1px solid var(--line); background:#fafbfd; border-radius:4px; padding:8px 10px; margin:8px 0; display:flex; flex-direction:column; gap:6px; } .mf-page .ct-ch { display:flex; align-items:center; gap:6px; } .mf-page .ct-ch b { flex:1; }
+.mf-page .ct-g { display:grid; grid-template-columns:1fr 130px; gap:6px; } .mf-page .ct-opt { display:grid; grid-template-columns:34px 1fr; gap:6px; align-items:center; } .mf-page .ct-opt label { display:flex; align-items:center; gap:3px; color:var(--ink-2); }
+.mf-page .ct-in { width:100%; box-sizing:border-box; border:1px solid var(--line); border-radius:4px; padding:6px 8px; font:inherit; min-height:32px; background:#fff; resize:vertical; }
+.mf-page .ct-actions { flex:none; display:flex; justify-content:flex-end; gap:8px; padding:10px 0 2px; border-top:1px solid var(--line); margin-top:8px; }
+.mf-page .ct-b { height:42px; padding:0 20px; border:0; border-radius:6px; color:#fff; font-weight:700; font-size:15px; cursor:pointer; } .mf-page .ct-b.teal { background:var(--teal); } .mf-page .ct-b.ai { background:#6366f1; }

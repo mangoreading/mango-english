@@ -1,0 +1,155 @@
+import { useEffect, useRef, useState } from 'react';
+
+/** Book 컨텐츠 등록 팝업의 탭 화면(Guide · Vocab · Book음원 · Quiz · WRT · SPK).
+ *  목록 탭은 BASIC/ADVANCED 두 벌을 따로 두고, 항목의 lv 값('BASIC' | 'ADVANCED')으로 나눈다(값이 없으면 ADVANCED). */
+export type Item = Record<string, string>;
+export type ListKey = 'vocab' | 'quiz' | 'wsent' | 'wq' | 'wrpt' | 'ssent' | 'sdlg';
+export type Mode = 'BASIC' | 'ADVANCED';
+export interface AFile { name: string; url: string; sec: number }
+export interface Guide { video: string; en: string; ko: string }
+export const LIST_KEYS: ListKey[] = ['vocab', 'quiz', 'wsent', 'wq', 'wrpt', 'ssent', 'sdlg'];
+export const modeOf = (it: Item): Mode => (it.lv === 'BASIC' ? 'BASIC' : 'ADVANCED');
+const POS = ['NOUN', 'VERB', 'ADJECTIVE', 'ADVERB', 'PREPOSITION', 'PRONOUN', 'CONJUNCTION', 'OTHER'];
+const ABCD = ['a', 'b', 'c', 'd'];
+
+/** 예전 모양(ans '1'-'4', sample, prompt, example)을 새 모양으로 바꾼다 */
+export function migrate(k: ListKey, it: Item): Item {
+  const o = { ...it };
+  if (k === 'vocab' && o.ex === undefined && o.example !== undefined) { o.ex = o.example; delete o.example; }
+  if (k === 'quiz' && /^[1-4]$/.test(o.ans ?? '')) o.ans = ABCD[+o.ans - 1];
+  if (k === 'wq') { if (o.a === undefined && o.sample !== undefined) { o.a = o.sample; delete o.sample; } if (!o.type) o.type = 'main'; }
+  if (k === 'wrpt' && o.text === undefined && o.prompt !== undefined) { o.text = o.prompt; delete o.prompt; }
+  if (k === 'sdlg' && o.a === undefined) { const L = (o.lines ?? '').split('\n'); o.a = (L.find((x) => /^A\s*:/.test(x)) ?? '').replace(/^A\s*:\s*/, ''); o.b = (L.find((x) => /^B\s*:/.test(x)) ?? '').replace(/^B\s*:\s*/, ''); delete o.title; delete o.lines; }
+  return o;
+}
+export const migrateGuide = (g: Partial<Guide> & { summary?: string; topic?: string; questions?: string } | undefined): Guide => ({ video: g?.video ?? '', en: g?.en ?? g?.summary ?? '', ko: g?.ko ?? '' });
+export const migrateAudio = (a: { files?: AFile[]; url?: string; file?: string } | undefined): { files: AFile[] } => (a?.files ? { files: a.files } : a?.file || a?.url ? { files: [{ name: a.file || a.url || '', url: a.url ?? '', sec: 0 }] } : { files: [] });
+
+const mmss = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+const sentCount = (t: string) => ((t.match(/[.!?]+(\s|$)/g) ?? []).length) || (t.trim() ? 1 : 0);
+const move = <T,>(a: T[], from: number, to: number) => { if (from === to || from < 0 || to < 0) return a; const b = [...a]; const [x] = b.splice(from, 1); b.splice(to, 0, x); return b; };
+
+/** ≡ 손잡이를 끌어서 순서를 바꾸는 줄 */
+function useDrag(onMove: (from: number, to: number) => void) {
+  const from = useRef<number | null>(null);
+  return {
+    handle: (i: number) => ({ draggable: true as const, onDragStart: (e: React.DragEvent) => { from.current = i; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(i)); const row = (e.currentTarget as HTMLElement).closest('.ct-row'); if (row) e.dataTransfer.setDragImage(row, 10, 10); } }),
+    row: (i: number) => ({ onDragOver: (e: React.DragEvent) => { if (from.current !== null) e.preventDefault(); }, onDrop: (e: React.DragEvent) => { e.preventDefault(); if (from.current !== null) onMove(from.current, i); from.current = null; } }),
+  };
+}
+const Grip = (p: React.HTMLAttributes<HTMLSpanElement> & { draggable?: boolean }) => <span className="ct-grip" title="끌어서 순서 변경" {...p}>☰</span>;
+const Del = ({ onClick }: { onClick: () => void }) => <button type="button" className="ct-del" aria-label="삭제" title="삭제" onClick={onClick}>🗑</button>;
+
+/* ============================ Guide ============================ */
+export function GuideTab({ g, onChange }: { g: Guide; onChange: (g: Guide) => void }) {
+  const [local, setLocal] = useState('');
+  useEffect(() => () => { if (local) URL.revokeObjectURL(local); }, [local]);
+  const src = local || g.video;
+  return (
+    <div className="ct-form">
+      <div className="ct-r"><div className="ct-l">Book Guide Video</div><div className="ct-v">
+        {src ? <video className="ct-video" controls src={src} preload="metadata" /> : <div className="ct-novideo">등록된 영상이 없어요</div>}
+        <div className="ct-inl"><input placeholder="https://…" value={g.video} onChange={(e) => onChange({ ...g, video: e.target.value })} />
+          <label className="btn-gray bc-sm" style={{ cursor: 'pointer' }}>불러오기<input type="file" accept="video/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) { if (local) URL.revokeObjectURL(local); setLocal(URL.createObjectURL(f)); } e.target.value = ''; }} /></label></div>
+        <span className="hint">영상 주소(URL)를 넣으면 저장돼요. 파일을 고르면 미리보기만 되고, 아직 업로드는 연결 전이라 주소를 따로 넣어 주세요.</span></div></div>
+      <div className="ct-r"><div className="ct-l">Guide Text<br />(English)</div><div className="ct-v"><textarea className="ct-ta" rows={9} value={g.en} onChange={(e) => onChange({ ...g, en: e.target.value })} /></div></div>
+      <div className="ct-r"><div className="ct-l">Guide Text<br />(Korean)</div><div className="ct-v"><textarea className="ct-ta" rows={9} value={g.ko} onChange={(e) => onChange({ ...g, ko: e.target.value })} /></div></div>
+    </div>
+  );
+}
+
+/* ============================ Book음원 ============================ */
+export function AudioTab({ files, onChange }: { files: AFile[]; onChange: (f: AFile[]) => void }) {
+  const au = useRef<HTMLAudioElement>(null); const blobs = useRef(new Map<string, string>()); // 이번 접속 동안만 재생할 수 있는 파일
+  const [now, setNow] = useState<{ i: number; t: number } | null>(null); const [playing, setPlaying] = useState(false);
+  const drag = useDrag((a, b) => onChange(move(files, a, b)));
+  useEffect(() => () => { blobs.current.forEach((u) => URL.revokeObjectURL(u)); }, []);
+  const dur = (u: string) => new Promise<number>((res) => { const a = new Audio(); a.preload = 'metadata'; a.onloadedmetadata = () => res(isFinite(a.duration) ? a.duration : 0); a.onerror = () => res(0); a.src = u; });
+  async function add(list: FileList | null) {
+    if (!list?.length) return; const out: AFile[] = [];
+    for (const f of [...list].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))) { const u = URL.createObjectURL(f); const name = f.name.replace(/\.[^.]+$/, ''); blobs.current.set(name, u); out.push({ name, url: '', sec: Math.round(await dur(u)) }); }
+    onChange([...files, ...out]);
+  }
+  async function addUrl() {
+    const url = window.prompt('음원 주소(URL)를 넣어 주세요'); if (!url?.trim()) return; const name = decodeURIComponent(url.trim().split('/').pop()?.split('?')[0] ?? 'audio').replace(/\.[^.]+$/, '');
+    onChange([...files, { name, url: url.trim(), sec: Math.round(await dur(url.trim())) }]);
+  }
+  function play(i: number) {
+    const el = au.current; const f = files[i]; if (!el || !f) return; const u = f.url || blobs.current.get(f.name);
+    if (!u) { window.alert('이 음원은 파일만 기록돼 있어서 지금은 들을 수 없어요. 주소(URL)로 등록하면 들을 수 있어요.'); return; }
+    if (now?.i === i && playing) { el.pause(); return; }
+    if (now?.i !== i) { el.src = u; setNow({ i, t: 0 }); } el.play().catch(() => undefined);
+  }
+  return (
+    <div className="ct-form">
+      <div className="ct-r"><div className="ct-l">Book Audio</div><div className="ct-v">
+        <audio ref={au} onTimeUpdate={(e) => setNow((n) => (n ? { ...n, t: e.currentTarget.currentTime } : n))} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => { setPlaying(false); setNow(null); }} />
+        {files.length ? files.map((f, i) => { const on = now?.i === i; const p = on && f.sec ? Math.min(100, (now!.t / f.sec) * 100) : 0; return (
+          <div className="ct-row ct-arow" key={i} {...drag.row(i)}><Grip {...drag.handle(i)} /><b>{i + 1}</b>
+            <button type="button" className="ct-play" aria-label="재생" onClick={() => play(i)}>{on && playing ? '❚❚' : '▷'}</button>
+            <span className="ct-an" title={f.url || '파일만 기록됨'}>{f.name}</span><span className="ct-pbar"><i style={{ width: `${p}%` }} /></span>
+            <span className="ct-time">{mmss(on ? now!.t : 0)} / {mmss(f.sec)}</span><Del onClick={() => onChange(files.filter((_, j) => j !== i))} /></div>); })
+          : <div className="ct-empty">등록된 음원이 없어요.</div>}
+        <div className="ct-inl" style={{ marginTop: 8 }}><label className="btn-gray bc-sm" style={{ cursor: 'pointer' }}>＋ 음원 파일 추가<input type="file" accept="audio/*" multiple hidden onChange={(e) => { add(e.target.files); e.target.value = ''; }} /></label>
+          <button type="button" className="btn-gray bc-sm" onClick={addUrl}>＋ URL로 추가</button></div>
+        <span className="hint">≡ 를 끌어 순서를 바꿔요. 파일로 추가하면 이름과 길이만 저장돼요(업로드는 연결 전). 들을 수 있게 하려면 URL로 추가해 주세요.</span></div></div>
+    </div>
+  );
+}
+
+/* ============================ 목록 탭 ============================ */
+const blank = (k: ListKey, lv: Mode): Item => ({ lv, ...(k === 'vocab' ? { word: '', pos: 'NOUN', meaning: '', def: '', syn: '', ex: '', exKo: '' } : k === 'quiz' ? { q: '', a: '', b: '', c: '', d: '', ans: 'a', exp: '', quote: '' }
+  : k === 'wsent' || k === 'ssent' ? { sentence: '', meaning: '' } : k === 'wq' ? { type: 'main', q: '', a: '' } : k === 'wrpt' ? { text: '' } : { a: '', b: '' }) });
+
+interface ListProps { k: ListKey; items: Item[]; mode: Mode; setMode: (m: Mode) => void; onChange: (i: Item[]) => void; edit: boolean }
+export function ListTab({ k, items, mode, setMode, onChange, edit }: ListProps) {
+  const vis = items.map((it, i) => ({ it, i })).filter((x) => modeOf(x.it) === mode);
+  const [full, setFull] = useState(false); const [open, setOpen] = useState<Set<number>>(new Set());
+  const drag = useDrag((a, b) => onChange(move(items, vis[a].i, vis[b].i)));
+  const set = (i: number, key: string, v: string) => onChange(items.map((it, j) => (j === i ? { ...it, [key]: v } : it)));
+  const del = (i: number) => onChange(items.filter((_, j) => j !== i));
+  const hasView = k === 'vocab' || k === 'quiz';
+  const toggle = (i: number) => setOpen((s) => { const n = new Set(s); if (n.has(i)) n.delete(i); else n.add(i); return n; });
+  const F = (i: number, key: string, ph?: string, area?: boolean) => area ? <textarea className="ct-in" rows={2} placeholder={ph} value={items[i][key] ?? ''} onChange={(e) => set(i, key, e.target.value)} /> : <input className="ct-in" placeholder={ph} value={items[i][key] ?? ''} onChange={(e) => set(i, key, e.target.value)} />;
+  const typeNo = (n: number) => { const t = vis[n].it.type === 'sub' ? 'sub' : 'main'; return vis.slice(0, n + 1).filter((x) => (x.it.type === 'sub' ? 'sub' : 'main') === t).length; };
+
+  const rowTools = (n: number, i: number) => <><Grip {...drag.handle(n)} />{edit && <Del onClick={() => del(i)} />}</>;
+  let body: React.ReactNode;
+  if (k === 'vocab') body = vis.map(({ it, i }, n) => edit ? (
+    <div className="ct-row ct-card" key={i} {...drag.row(n)}><div className="ct-ch">{rowTools(n, i)}<b>{n + 1}</b></div>
+      <div className="ct-g">{F(i, 'word', '단어')}<select className="ct-in" value={it.pos || 'NOUN'} onChange={(e) => set(i, 'pos', e.target.value)}>{POS.map((p) => <option key={p}>{p}</option>)}</select></div>
+      {F(i, 'meaning', '뜻(한글)')}{F(i, 'def', '영어 뜻풀이', true)}{F(i, 'syn', '비슷한 말 (쉼표로 구분)')}{F(i, 'ex', '예문', true)}{F(i, 'exKo', '예문 번역', true)}</div>
+  ) : full ? (
+    <div className="ct-row ct-vfull" key={i} {...drag.row(n)}><Grip {...drag.handle(n)} /><div><b className="ct-w">{it.word}</b>
+      <div>{it.pos ? `(${it.pos}) ` : ''}{it.meaning}</div>{it.def && <div className="ct-s">{it.def}</div>}{it.syn && <div className="ct-s">{it.syn}</div>}{it.ex && <div className="ct-s">{it.ex}</div>}{it.exKo && <div className="ct-s">{it.exKo}</div>}</div></div>
+  ) : <div className="ct-row ct-line" key={i} {...drag.row(n)}><Grip {...drag.handle(n)} /><b className="ct-w">{it.word}</b><span>{it.meaning}</span></div>);
+  else if (k === 'quiz') body = vis.map(({ it, i }, n) => edit ? (
+    <div className="ct-row ct-card" key={i} {...drag.row(n)}><div className="ct-ch">{rowTools(n, i)}<b>Q{n + 1}</b></div>{F(i, 'q', '문제', true)}
+      {ABCD.map((c) => <div className="ct-opt" key={c}><label><input type="radio" name={`ans${i}`} checked={(it.ans || 'a') === c} onChange={() => set(i, 'ans', c)} />{c}.</label>{F(i, c, `보기 ${c}`)}</div>)}
+      {F(i, 'exp', '해설(한글)', true)}{F(i, 'quote', '인용(책 속 문장)', true)}</div>
+  ) : (
+    <div className="ct-row ct-q" key={i} {...drag.row(n)}><div className="ct-qh" onClick={() => !full && toggle(i)}><Grip {...drag.handle(n)} /><b>Q{n + 1}</b><span>{it.q}</span></div>
+      {(full || open.has(i)) && <div className="ct-qb">{ABCD.map((c) => it[c] ? <div key={c} className={(it.ans || 'a') === c ? 'ok' : ''}>{c}. {it[c]}</div> : null)}{it.exp && <div className="ct-s">해설: {it.exp}</div>}{it.quote && <div className="ct-s q">인용: “{it.quote}”</div>}</div>}</div>));
+  else if (k === 'wsent' || k === 'ssent') body = <table className="ct-tb"><thead><tr><th /><th>No.</th><th>{k === 'wsent' ? 'Sentence (unscramble)' : 'Sentence (Read aloud)'}</th><th>한글 번역</th></tr></thead><tbody>
+    {vis.map(({ it, i }, n) => <tr className="ct-row" key={i} {...drag.row(n)}><td className="ct-tg">{rowTools(n, i)}</td><td>{n + 1}</td><td>{edit ? F(i, 'sentence', '', true) : it.sentence}</td><td>{edit ? F(i, 'meaning', '', true) : it.meaning}</td></tr>)}</tbody></table>;
+  else if (k === 'wq') body = <table className="ct-tb"><thead><tr><th /><th>type</th><th>No.</th><th>Question/Answer</th><th>lines</th></tr></thead><tbody>
+    {vis.map(({ it, i }, n) => <tr className="ct-row" key={i} {...drag.row(n)}><td className="ct-tg">{rowTools(n, i)}</td>
+      <td>{edit ? <select className="ct-in" value={it.type || 'main'} onChange={(e) => set(i, 'type', e.target.value)}><option>main</option><option>sub</option></select> : <span className={`ct-badge ${it.type === 'sub' ? 'sub' : ''}`}>{it.type === 'sub' ? 'sub' : 'main'}</span>}</td>
+      <td>{typeNo(n)}</td><td className="l">{edit ? <>{F(i, 'q', '질문')}{F(i, 'a', '예시 답', true)}</> : <><div>{it.q}</div><div className="ct-ans">{it.a}</div></>}</td><td>{sentCount(it.a ?? '')}</td></tr>)}</tbody></table>;
+  else if (k === 'wrpt') body = vis.map(({ it, i }, n) => <div className="ct-row ct-line" key={i} {...drag.row(n)}>{rowTools(n, i)}<b>{n + 1}</b>{edit ? F(i, 'text') : <span>{it.text}</span>}</div>);
+  else body = <table className="ct-tb"><thead><tr><th /><th>No.</th><th>A : AI Tutor</th><th>B : 학생</th></tr></thead><tbody>
+    {vis.map(({ it, i }, n) => <tr className="ct-row" key={i} {...drag.row(n)}><td className="ct-tg">{rowTools(n, i)}</td><td>{n + 1}</td><td>{edit ? F(i, 'a', '', true) : it.a}</td><td>{edit ? F(i, 'b', '', true) : it.b}</td></tr>)}</tbody></table>;
+
+  return (
+    <div className="ct-list">
+      <div className="ct-bar"><span>총 <b>{vis.length}</b>개</span>
+        <label className="ct-rd"><input type="radio" checked={mode === 'BASIC'} onChange={() => setMode('BASIC')} />BASIC</label>
+        <label className="ct-rd"><input type="radio" checked={mode === 'ADVANCED'} onChange={() => setMode('ADVANCED')} />ADVANCED</label>
+        <span style={{ flex: 1 }} />
+        {hasView && <><button type="button" className={`ct-vw ${!full ? 'on' : ''}`} onClick={() => setFull(false)}>간략보기</button><span className="muted">|</span><button type="button" className={`ct-vw ${full ? 'on' : ''}`} onClick={() => setFull(true)}>전체보기</button></>}</div>
+      <div className="ct-body">{body}{!vis.length && <div className="ct-empty">등록된 항목이 없어요. +New 로 추가해 보세요.</div>}</div>
+      <button type="button" className="ct-new" onClick={() => onChange([...items, blank(k, mode)])}>+New</button>
+      <p className="hint">{k === 'quiz' && !full ? '행을 클릭하면 보기와 정답이 펼쳐집니다. ' : ''}☰ 아이콘을 드래그하여 순서를 변경할 수 있습니다.{edit ? ' 지금은 목록 편집 중이에요.' : ''}</p>
+    </div>
+  );
+}
