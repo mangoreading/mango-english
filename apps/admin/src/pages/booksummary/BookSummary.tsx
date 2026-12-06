@@ -16,9 +16,11 @@ interface BookRow { code: string; title: string; series: string; level: string; 
 interface Meta { confidence: Conf; audio_name: string; has_text: boolean; has_sum: boolean; updated_at: string }
 /** 원문 교정(웹 검색 교차 검증) */
 interface Fix { find: string; replace: string; type: 'name' | 'spelling' | 'word'; certainty: 'sure' | 'check'; reason: string; source: string }
-interface PF { applied: Fix[]; pending: Fix[]; canonical?: { title?: string; author?: string; characters?: string[] }; sttModel?: string }
+/** 자동 정리: 같은 낭독이 두 번 들어 있을 때 뒤쪽 반복을 뺀 기록(되돌릴 수 있게 뺀 글을 보관한다) */
+interface Cut { from: number; to: number; count: number; preview: string[]; removed: string }
+interface PF { applied: Fix[]; pending: Fix[]; canonical?: { title?: string; author?: string; characters?: string[] }; sttModel?: string; cleanup?: Cut }
 const emptyPF = (): PF => ({ applied: [], pending: [] });
-const fixPF = (x: Partial<PF> | undefined): PF => ({ applied: x?.applied ?? [], pending: x?.pending ?? [], canonical: x?.canonical, sttModel: x?.sttModel });
+const fixPF = (x: Partial<PF> | undefined): PF => ({ applied: x?.applied ?? [], pending: x?.pending ?? [], canonical: x?.canonical, sttModel: x?.sttModel, cleanup: x?.cleanup });
 const replaceAll = (t: string, a: string, b: string) => t.split(a).join(b);
 /** 확실한 이름·철자 교정은 바로 적용하고, 나머지는 사람이 확인할 목록으로 둔다 */
 function applyProof(text: string, fixes: Fix[]): { text: string; applied: Fix[]; pending: Fix[] } {
@@ -46,6 +48,25 @@ function Ev({ s, go, keep }: { s: string; go: (a: number, b: number) => void; ke
 }
 /** 문장이 끝날 때마다 줄을 바꿔 읽기 좋게 한다(이미 줄이 나뉜 글은 그대로 둔다) */
 const sentences = (t: string) => t.replace(/(?<!\b(?:Mr|Mrs|Ms|Dr|St|Jr|Sr))([.!?]["'”’)]*)[ \t]+(?=["'“‘(]?[A-Z0-9])/g, '$1\n');
+/** 음원에 같은 낭독이 두 번 들어 있으면(앞에서 읽은 글이 뒤에서 통째로 반복) 뒤쪽 반복을 찾아 뺀다.
+ *  줄마다 앞에 나온 글과 5단어 묶음이 얼마나 겹치는지 보고, 끝까지 이어지는 반복 구간만 대상으로 한다. */
+function trimRepeat(text: string): { text: string; cut?: Cut } {
+  const L = sentences(text).split('\n').map((x) => x.trim()).filter(Boolean); const n = L.length; if (n < 40) return { text: L.join('\n') };
+  const W = L.map((x) => x.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean));
+  const seen = new Set<string>(); const sc: (number | null)[] = [];
+  for (let i = 0; i < n; i++) {
+    const w = W[i]; const g: string[] = []; for (let k = 0; k + 5 <= w.length; k++) g.push(w.slice(k, k + 5).join(' '));
+    sc.push(g.length >= 2 ? g.filter((x) => seen.has(x)).length / g.length : null);
+    for (const x of g) seen.add(x);
+  }
+  let scored = 0, hits = 0, a = -1;
+  for (let i = n - 1; i >= 0; i--) { if (sc[i] !== null) { scored++; if ((sc[i] as number) >= 0.6) hits++; } if (scored >= 12 && hits / scored >= 0.75) a = i; }
+  if (a < 0) return { text: L.join('\n') };
+  while (a < n && !(sc[a] === null || (sc[a] as number) >= 0.6)) a++; // 첫 반복 줄부터
+  while (a < n && sc[a] === null) a++;
+  const count = n - a; if (a < n * 0.3 || count < 15 || count > n * 0.7) return { text: L.join('\n') };
+  return { text: L.slice(0, a).join('\n'), cut: { from: a + 1, to: n, count, preview: L.slice(a, a + 2), removed: L.slice(a).join('\n') } };
+}
 const lines = (a: string[]) => a.join('\n');
 const toLines = (t: string) => t.split('\n').map((x) => x.trim()).filter(Boolean);
 const dateOf = (iso: string) => { const d = new Date(iso); return `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}.`; };
@@ -136,9 +157,10 @@ export function BookSummary() {
       for (const [fi, file] of files.entries()) { setBusy(`음원 ${fi + 1}/${files.length} 읽는 중…`); parts.push(await audioToText(file, (d, n) => setBusy(`음원 ${fi + 1}/${files.length}을 글자로 바꾸는 중… ${d}/${n}`), `${book.title}. ${book.series}`)); }
       const t = sentences(parts.filter(Boolean).join('\n\n')); const names = files.map((x) => x.name).join(', ');
       if (t.length < 30) throw new Error('음원에서 글자를 거의 찾지 못했어요. 영어 음원이 맞는지 확인해 주세요.');
-      let tt = t; let npf: PF = { ...emptyPF(), sttModel: [...usedModels].join(', ') }; let note = ` 변환 모델: ${[...usedModels].join(', ') || '-'}${fallbackNotes.length ? ' (새 모델 실패로 기존 모델 사용: ' + fallbackNotes[0] + ')' : ''}.`;
+      const tr = trimRepeat(t); const t1 = tr.text;
+      let tt = t1; let npf: PF = { ...emptyPF(), sttModel: [...usedModels].join(', '), cleanup: tr.cut }; let note = ` 변환 모델: ${[...usedModels].join(', ') || '-'}${fallbackNotes.length ? ' (새 모델 실패로 기존 모델 사용: ' + fallbackNotes[0] + ')' : ''}.` + (tr.cut ? ` 같은 낭독이 두 번 들어 있어 뒤쪽 ${tr.cut.count}줄(L${tr.cut.from}–${tr.cut.to})을 뺐어요(검증 리포트에서 되돌릴 수 있어요).` : '');
       setBusy('웹 검색으로 이름·철자를 확인하는 중…');
-      try { const r = await proofread(book, t); const a = applyProof(t, r.fixes); tt = a.text; npf = { applied: a.applied, pending: a.pending, canonical: r.canonical, sttModel: npf.sttModel }; note += ` 이름·철자 ${a.applied.length}건을 자동 교정했고, 확인이 필요한 ${a.pending.length}건은 Book Text 보기에서 볼 수 있어요.`; }
+      try { const r = await proofread(book, t1); const a = applyProof(t1, r.fixes); tt = a.text; npf = { applied: a.applied, pending: a.pending, canonical: r.canonical, sttModel: npf.sttModel }; note += ` 이름·철자 ${a.applied.length}건을 자동 교정했고, 확인이 필요한 ${a.pending.length}건은 Book Text 보기에서 볼 수 있어요.`; }
       catch (e) { note += ` (웹 검색 교정은 건너뛰었어요: ${(e as Error).message})`; }
       setText(tt); setAudio(names); setFiles([]); setPf(npf); if (!(await persist(code, { text: tt, sum, conf, audio: names, pf: npf }))) return;
       const r = await makeSummary(book, tt);
@@ -148,8 +170,18 @@ export function BookSummary() {
   async function regen() {
     if (!book || !text) return setMsg({ t: 'err', s: '먼저 음원을 올려 Book Text를 만들어 주세요.' });
     if (!window.confirm('Book Text를 바탕으로 요약을 다시 만들까요? 지금 요약은 바뀌어요.')) return;
-    try { const r = await makeSummary(book, text); setSum(r.sum); setConf(r.conf); if (await persist(book.code, { text, sum: r.sum, conf: r.conf, audio })) setMsg({ t: 'ok', s: '요약을 다시 만들었어요.' + r.note }); }
+    try {
+      const tr = trimRepeat(text); const tx = tr.cut ? tr.text : text; const np: PF = tr.cut ? { ...pf, cleanup: tr.cut } : pf; // 같은 낭독이 두 번 들어 있으면 뒤쪽 반복을 먼저 뺀다
+      const r = await makeSummary(book, tx); setSum(r.sum); setConf(r.conf); if (tr.cut) { setText(tx); setPf(np); }
+      if (await persist(book.code, { text: tx, sum: r.sum, conf: r.conf, audio, pf: np })) setMsg({ t: 'ok', s: '요약을 다시 만들었어요.' + (tr.cut ? ` 같은 낭독이 두 번 들어 있어 뒤쪽 ${tr.cut.count}줄(L${tr.cut.from}–${tr.cut.to})을 뺐어요.` : '') + r.note });
+    }
     catch (e) { setMsg({ t: 'err', s: (e as Error).message }); } finally { setBusy(''); }
+  }
+  /** 자동으로 뺀 반복 구간을 Book Text 뒤에 다시 붙인다 */
+  async function restoreCut() {
+    const c = pf.cleanup; if (!book || !c) return; if (!window.confirm(`뺀 ${c.count}줄을 Book Text 뒤에 다시 붙일까요? 요약의 줄 번호가 어긋나니 [재생성]이 필요해요.`)) return;
+    const np: PF = { ...pf, cleanup: undefined }; const tx = text + '\n' + c.removed;
+    if (await persist(book.code, { text: tx, sum, conf, audio, pf: np })) { setText(tx); setPf(np); setMsg({ t: 'ok', s: '뺐던 글을 되돌렸어요.' }); }
   }
   async function remove() {
     if (!book || !window.confirm(`'${book.title}'의 Book Text와 요약을 모두 지울까요?`)) return;
@@ -271,12 +303,13 @@ export function BookSummary() {
               {lst('Sentence Patterns', 'patterns', 5, false)}
               {shown.textIssues.length > 0 && <><h4>Text Issues <small className="muted">원문에서 의심되는 줄 — Book Text에서 고치면 정확해져요</small></h4>
                 {e ? <textarea rows={4} value={lines(e.textIssues)} onChange={(ev) => setEdit({ ...e, textIssues: toLines(ev.target.value) })} /> : <ul>{shown.textIssues.map((x, i) => <li key={i}><Ev s={x.replace(/\bL(\d+)\b/g, '[L$1]')} go={go} keep /></li>)}</ul>}</>}
-              {shown.report && <details className="bs-rep"><summary>검증 리포트 — {shown.report.checked}개 확인 · 고침 {shown.report.fixed.length} · 삭제 {shown.report.removed.length} · 추가 {shown.report.added.length}{shown.report.skipped ? ` · 적용 못 함 ${shown.report.skipped}` : ''}</summary>
-                {shown.report.verdict && <p className="v">{shown.report.verdict}</p>}
+              {(shown.report || pf.cleanup) && <details className="bs-rep" open={!!pf.cleanup}><summary>검증 리포트{shown.report ? ` — ${shown.report.checked}개 확인 · 고침 ${shown.report.fixed.length} · 삭제 ${shown.report.removed.length} · 추가 ${shown.report.added.length}${shown.report.skipped ? ` · 적용 못 함 ${shown.report.skipped}` : ''}` : ''}{pf.cleanup && <span className="bs-cutflag"> · 자동 정리 1건</span>}</summary>
+                {pf.cleanup && <div className="bs-cut"><b>자동 정리 · 같은 낭독이 두 번 들어 있어 뒤쪽을 뺐어요</b><span>원문 L{pf.cleanup.from}–L{pf.cleanup.to} ({pf.cleanup.count}줄)이 앞부분과 같아서 Book Text에서 뺐어요. 음원에 같은 글이 두 번 읽혀 있을 때 퀴즈에서 같은 문장이 중복으로 뽑히는 걸 막기 위해서예요.</span>{pf.cleanup.preview.map((x, i) => <code key={i}>{x}</code>)}<button type="button" onClick={restoreCut} disabled={!!busy}>되돌리기</button></div>}
+                {shown.report && <>{shown.report.verdict && <p className="v">{shown.report.verdict}</p>}
                 {shown.report.fixed.map((x, i) => <div key={'f' + i} className="rp"><b>고침 · {x.at}</b><del><Ev s={x.was} go={go} keep /></del><ins><Ev s={x.now} go={go} keep /></ins><small>{x.why}</small></div>)}
                 {shown.report.removed.map((x, i) => <div key={'r' + i} className="rp"><b>삭제 · {x.at}</b><del><Ev s={x.was} go={go} keep /></del><small>{x.why}</small></div>)}
                 {shown.report.added.map((x, i) => <div key={'a' + i} className="rp"><b>추가 · {x.at}</b><ins><Ev s={x.now} go={go} keep /></ins><small>{x.why}</small></div>)}
-                {!shown.report.fixed.length && !shown.report.removed.length && !shown.report.added.length && <p className="muted">고칠 곳이 없었어요.</p>}</details>}
+                {!shown.report.fixed.length && !shown.report.removed.length && !shown.report.added.length && <p className="muted">고칠 곳이 없었어요.</p>}</>}</details>}
               {upd && <div className="bs-upd">수정: {dateOf(upd)}</div>}
             </div>
             <div className="bs-foot"><button type="button" className="bs-del" onClick={remove} disabled={!!busy || (!text && !hasSum(sum))}>🗑 삭제</button>
