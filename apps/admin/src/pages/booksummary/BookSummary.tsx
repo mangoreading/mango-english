@@ -39,7 +39,8 @@ const hasSum = (s: Partial<Sum> | undefined) => !!s && !!(s.overview || s.charac
 const fix = (s: Partial<Sum> | undefined): Sum => { const e = emptySum(); return { ...e, ...(s ?? {}), plot: { ...e.plot, ...(s?.plot ?? {}) }, problem: { ...e.problem, ...(s?.problem ?? {}), attempts: s?.problem?.attempts ?? [] },
   characters: s?.characters ?? [], settings: s?.settings ?? [], relations: s?.relations ?? [], events: s?.events ?? [], clues: s?.clues ?? [], themes: s?.themes ?? [], details: s?.details ?? [], quotes: s?.quotes ?? [], vocab: s?.vocab ?? [], patterns: s?.patterns ?? [], textIssues: s?.textIssues ?? [] }; };
 /** 글 속의 [L12] 근거 표시를 눌러 Book Text의 그 줄로 가게 한다 */
-function Ev({ s, go }: { s: string; go: (a: number, b: number) => void }) {
+function Ev({ s, go, keep }: { s: string; go: (a: number, b: number) => void; keep?: boolean }) {
+  if (!keep) return <>{s.replace(/\s*\[L[^\]]*\]/g, '').replace(/\s+([.,;:!?])/g, '$1').trim()}</>; // 요약 화면에서는 근거 줄 번호를 숨긴다(저장된 데이터에는 그대로 있고, 검증 리포트·Text Issues에서만 보여 준다)
   return <>{s.split(/(\[L[^\]]*\])/).map((p, i) => { const m = /^\[(L[^\]]*)\]$/.exec(p); if (!m) return p; const n = [...m[1].matchAll(/\d+/g)].map((x) => +x[0]); if (!n.length) return p;
     return <button type="button" key={i} className="bs-ev" title="Book Text에서 이 줄 보기" onClick={() => go(n[0], n[n.length - 1])}>{p}</button>; })}</>;
 }
@@ -269,12 +270,12 @@ export function BookSummary() {
               {lst('Vocabulary', 'vocab', 8, false)}
               {lst('Sentence Patterns', 'patterns', 5, false)}
               {shown.textIssues.length > 0 && <><h4>Text Issues <small className="muted">원문에서 의심되는 줄 — Book Text에서 고치면 정확해져요</small></h4>
-                {e ? <textarea rows={4} value={lines(e.textIssues)} onChange={(ev) => setEdit({ ...e, textIssues: toLines(ev.target.value) })} /> : <ul>{shown.textIssues.map((x, i) => <li key={i}><Ev s={x.replace(/\bL(\d+)\b/g, '[L$1]')} go={go} /></li>)}</ul>}</>}
+                {e ? <textarea rows={4} value={lines(e.textIssues)} onChange={(ev) => setEdit({ ...e, textIssues: toLines(ev.target.value) })} /> : <ul>{shown.textIssues.map((x, i) => <li key={i}><Ev s={x.replace(/\bL(\d+)\b/g, '[L$1]')} go={go} keep /></li>)}</ul>}</>}
               {shown.report && <details className="bs-rep"><summary>검증 리포트 — {shown.report.checked}개 확인 · 고침 {shown.report.fixed.length} · 삭제 {shown.report.removed.length} · 추가 {shown.report.added.length}{shown.report.skipped ? ` · 적용 못 함 ${shown.report.skipped}` : ''}</summary>
                 {shown.report.verdict && <p className="v">{shown.report.verdict}</p>}
-                {shown.report.fixed.map((x, i) => <div key={'f' + i} className="rp"><b>고침 · {x.at}</b><del>{x.was}</del><ins><Ev s={x.now} go={go} /></ins><small>{x.why}</small></div>)}
-                {shown.report.removed.map((x, i) => <div key={'r' + i} className="rp"><b>삭제 · {x.at}</b><del>{x.was}</del><small>{x.why}</small></div>)}
-                {shown.report.added.map((x, i) => <div key={'a' + i} className="rp"><b>추가 · {x.at}</b><ins><Ev s={x.now} go={go} /></ins><small>{x.why}</small></div>)}
+                {shown.report.fixed.map((x, i) => <div key={'f' + i} className="rp"><b>고침 · {x.at}</b><del><Ev s={x.was} go={go} keep /></del><ins><Ev s={x.now} go={go} keep /></ins><small>{x.why}</small></div>)}
+                {shown.report.removed.map((x, i) => <div key={'r' + i} className="rp"><b>삭제 · {x.at}</b><del><Ev s={x.was} go={go} keep /></del><small>{x.why}</small></div>)}
+                {shown.report.added.map((x, i) => <div key={'a' + i} className="rp"><b>추가 · {x.at}</b><ins><Ev s={x.now} go={go} keep /></ins><small>{x.why}</small></div>)}
                 {!shown.report.fixed.length && !shown.report.removed.length && !shown.report.added.length && <p className="muted">고칠 곳이 없었어요.</p>}</details>}
               {upd && <div className="bs-upd">수정: {dateOf(upd)}</div>}
             </div>
