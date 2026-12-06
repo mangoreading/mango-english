@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { supabase } from '../../shared/supabase';
 
 /** Book 컨텐츠 등록 팝업의 탭 화면(Guide · Vocab · Book음원 · Quiz · WRT · SPK).
  *  목록 탭은 BASIC/ADVANCED 두 벌을 따로 두고, 항목의 lv 값('BASIC' | 'ADVANCED')으로 나눈다(값이 없으면 ADVANCED). */
@@ -40,18 +41,35 @@ function useDrag(onMove: (from: number, to: number) => void) {
 const Grip = (p: React.HTMLAttributes<HTMLSpanElement> & { draggable?: boolean }) => <span className="ct-grip" title="끌어서 순서 변경" {...p}>☰</span>;
 const Del = ({ onClick }: { onClick: () => void }) => <button type="button" className="ct-del" aria-label="삭제" title="삭제" onClick={onClick}>🗑</button>;
 
+/** 영상·음원 파일을 저장소(book-media)에 올리고 공개 주소를 돌려준다 */
+async function uploadMedia(code: string, kind: 'video' | 'audio', f: File): Promise<string> {
+  if (!code.trim()) throw new Error('Book Code를 먼저 입력해 주세요.');
+  const ext = (f.name.split('.').pop() ?? 'bin').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 5) || 'bin';
+  const base = f.name.replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9_-]+/g, '_').slice(0, 40) || kind;
+  const path = `${code.trim().replace(/[^A-Za-z0-9_-]+/g, '_')}/${kind}-${Date.now()}-${base}.${ext}`;
+  const { error } = await supabase.storage.from('book-media').upload(path, f, { upsert: true, contentType: f.type || undefined });
+  if (error) throw new Error(error.message);
+  return supabase.storage.from('book-media').getPublicUrl(path).data.publicUrl;
+}
+
 /* ============================ Guide ============================ */
-export function GuideTab({ g, onChange }: { g: Guide; onChange: (g: Guide) => void }) {
-  const [local, setLocal] = useState('');
+export function GuideTab({ g, code, onChange }: { g: Guide; code: string; onChange: (g: Guide) => void }) {
+  const [local, setLocal] = useState(''); const [st, setSt] = useState(''); const [bad, setBad] = useState(false);
   useEffect(() => () => { if (local) URL.revokeObjectURL(local); }, [local]);
+  async function pick(f: File) {
+    setBad(false); setLocal(URL.createObjectURL(f)); setSt('업로드 중… 끝날 때까지 기다려 주세요');
+    try { const url = await uploadMedia(code, 'video', f); onChange({ ...g, video: url }); setLocal(''); setSt('업로드했어요. 아래 [저장]을 눌러야 반영돼요.'); }
+    catch (e) { setSt('업로드하지 못했어요: ' + (e as Error).message); }
+  }
   const src = local || g.video;
   return (
     <div className="ct-form">
       <div className="ct-r"><div className="ct-l">Book Guide Video</div><div className="ct-v">
-        {src ? <video className="ct-video" controls src={src} preload="metadata" /> : <div className="ct-novideo">등록된 영상이 없어요</div>}
+        {src ? <video key={src} className="ct-video" controls playsInline muted preload="auto" src={src + '#t=0.1'} onError={() => setBad(true)} onLoadedData={() => setBad(false)} /> : <div className="ct-novideo">등록된 영상이 없어요</div>}
+        {bad && <div className="hint bad">이 영상은 브라우저에서 재생할 수 없어요. MP4(H.264) 형식으로 올려 주세요.</div>}
         <div className="ct-inl"><input placeholder="https://…" value={g.video} onChange={(e) => onChange({ ...g, video: e.target.value })} />
-          <label className="btn-gray bc-sm" style={{ cursor: 'pointer' }}>불러오기<input type="file" accept="video/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) { if (local) URL.revokeObjectURL(local); setLocal(URL.createObjectURL(f)); } e.target.value = ''; }} /></label></div>
-        <span className="hint">영상 주소(URL)를 넣으면 저장돼요. 파일을 고르면 미리보기만 되고, 아직 업로드는 연결 전이라 주소를 따로 넣어 주세요.</span></div></div>
+          <label className="btn-gray bc-sm" style={{ cursor: 'pointer' }}>불러오기<input type="file" accept="video/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) pick(f); e.target.value = ''; }} /></label></div>
+        <span className="hint">{st || '파일 선택 시 업로드 후 URL 자동 입력됩니다.'}</span></div></div>
       <div className="ct-r"><div className="ct-l">Guide Text<br />(English)</div><div className="ct-v"><textarea className="ct-ta" rows={9} value={g.en} onChange={(e) => onChange({ ...g, en: e.target.value })} /></div></div>
       <div className="ct-r"><div className="ct-l">Guide Text<br />(Korean)</div><div className="ct-v"><textarea className="ct-ta" rows={9} value={g.ko} onChange={(e) => onChange({ ...g, ko: e.target.value })} /></div></div>
     </div>
@@ -59,16 +77,21 @@ export function GuideTab({ g, onChange }: { g: Guide; onChange: (g: Guide) => vo
 }
 
 /* ============================ Book음원 ============================ */
-export function AudioTab({ files, onChange }: { files: AFile[]; onChange: (f: AFile[]) => void }) {
+export function AudioTab({ files, code, onChange }: { files: AFile[]; code: string; onChange: (f: AFile[]) => void }) {
+  const [st, setSt] = useState('');
   const au = useRef<HTMLAudioElement>(null); const blobs = useRef(new Map<string, string>()); // 이번 접속 동안만 재생할 수 있는 파일
   const [now, setNow] = useState<{ i: number; t: number } | null>(null); const [playing, setPlaying] = useState(false);
   const drag = useDrag((a, b) => onChange(move(files, a, b)));
   useEffect(() => () => { blobs.current.forEach((u) => URL.revokeObjectURL(u)); }, []);
   const dur = (u: string) => new Promise<number>((res) => { const a = new Audio(); a.preload = 'metadata'; a.onloadedmetadata = () => res(isFinite(a.duration) ? a.duration : 0); a.onerror = () => res(0); a.src = u; });
   async function add(list: FileList | null) {
-    if (!list?.length) return; const out: AFile[] = [];
-    for (const f of [...list].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))) { const u = URL.createObjectURL(f); const name = f.name.replace(/\.[^.]+$/, ''); blobs.current.set(name, u); out.push({ name, url: '', sec: Math.round(await dur(u)) }); }
-    onChange([...files, ...out]);
+    if (!list?.length) return; const out: AFile[] = []; const fails: string[] = []; const arr = [...list].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    for (const [n, f] of arr.entries()) {
+      setSt(`업로드 중… ${n + 1}/${arr.length}`); const u = URL.createObjectURL(f); const name = f.name.replace(/\.[^.]+$/, ''); blobs.current.set(name, u); const sec = Math.round(await dur(u));
+      let url = ''; try { url = await uploadMedia(code, 'audio', f); } catch (e) { fails.push(`${f.name}: ${(e as Error).message}`); }
+      out.push({ name, url, sec });
+    }
+    onChange([...files, ...out]); setSt(fails.length ? `업로드하지 못한 파일이 있어요(이름과 길이만 기록): ${fails[0]}` : `${arr.length}개를 올렸어요. 아래 [저장]을 눌러야 반영돼요.`);
   }
   async function addUrl() {
     const url = window.prompt('음원 주소(URL)를 넣어 주세요'); if (!url?.trim()) return; const name = decodeURIComponent(url.trim().split('/').pop()?.split('?')[0] ?? 'audio').replace(/\.[^.]+$/, '');
@@ -92,7 +115,7 @@ export function AudioTab({ files, onChange }: { files: AFile[]; onChange: (f: AF
           : <div className="ct-empty">등록된 음원이 없어요.</div>}
         <div className="ct-inl" style={{ marginTop: 8 }}><label className="btn-gray bc-sm" style={{ cursor: 'pointer' }}>＋ 음원 파일 추가<input type="file" accept="audio/*" multiple hidden onChange={(e) => { add(e.target.files); e.target.value = ''; }} /></label>
           <button type="button" className="btn-gray bc-sm" onClick={addUrl}>＋ URL로 추가</button></div>
-        <span className="hint">≡ 를 끌어 순서를 바꿔요. 파일로 추가하면 이름과 길이만 저장돼요(업로드는 연결 전). 들을 수 있게 하려면 URL로 추가해 주세요.</span></div></div>
+        <span className="hint">{st || '☰ 를 끌어 순서를 바꿔요. 파일을 고르면 업로드 후 주소가 자동으로 들어가요.'}</span></div></div>
     </div>
   );
 }
