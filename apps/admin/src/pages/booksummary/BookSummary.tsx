@@ -90,7 +90,7 @@ export function BookSummary() {
   const [pf, setPf] = useState<PF>(emptyPF());
   const [focus, setFocus] = useState<[number, number] | null>(null); const [textPop, setTextPop] = useState<string | null>(null);
   const [files, setFiles] = useState<File[]>([]); // 올려 둔(아직 분석 전) 음원 파일
-  const [busy, setBusy] = useState(''); const [msg, setMsg] = useState<{ t: 'ok' | 'err'; s: string } | null>(null);
+  const [busy, setBusy] = useState(''); const [msg, setMsg] = useState<{ t: 'ok' | 'err'; s: string; keep?: boolean } | null>(null);
 
   async function loadList() {
     const bs: BookRow[] = [];
@@ -207,7 +207,7 @@ export function BookSummary() {
         const r = await makeSummary(b, data?.book_text ?? ''); const np = mergePending(fixPF(data?.proofread), r.fixes, data?.book_text ?? ''); if (await persist(b.code, { text: data?.book_text ?? '', sum: r.sum, conf: r.conf, audio: data?.audio_name ?? '', pf: np })) ok++;
       } catch (e) { setMsg({ t: 'err', s: `${b.title}: ${(e as Error).message}` }); break; }
     }
-    setBusy(''); if (ok) setMsg({ t: 'ok', s: `${ok}권의 요약을 만들었어요.` }); if (sel) open(sel);
+    setBusy(''); if (ok) setMsg({ t: 'ok', keep: true, s: `${ok}권의 요약을 만들었어요.` }); if (sel) open(sel);
   }
   /** Import: [{code, text?, summary?, confidence?}] JSON 을 올려 원문·요약을 한꺼번에 넣는다 */
   async function importFile(file?: File) {
@@ -216,7 +216,7 @@ export function BookSummary() {
       const arr = JSON.parse(await file.text()) as { code: string; text?: string; summary?: Partial<Sum>; confidence?: Conf }[]; if (!Array.isArray(arr) || !arr.every((o) => o.code)) throw new Error('code 가 있는 목록이어야 해요');
       if (offline) throw new Error('서버에 연결된 상태에서만 가져올 수 있어요');
       let n = 0; for (const o of arr) { const { error } = await supabase.from('book_summaries').upsert({ code: o.code, book_text: o.text ?? '', summary: fix(o.summary), confidence: o.confidence ?? '', updated_at: new Date().toISOString() }, { onConflict: 'code' }); if (error) throw new Error(`${o.code}: ${error.message}`); n++; }
-      await loadList(); setMsg({ t: 'ok', s: `${n}권을 가져왔어요.` });
+      await loadList(); setMsg({ t: 'ok', keep: true, s: `${n}권을 가져왔어요.` });
     } catch (e) { setMsg({ t: 'err', s: '가져오지 못했어요: ' + (e as Error).message }); }
   }
 
@@ -243,7 +243,7 @@ export function BookSummary() {
           <select value={f.conf} onChange={(ev) => setF({ ...f, conf: ev.target.value })}><option value="">Confidence(전체)</option><option>HIGH</option><option>MEDIUM</option><option>LOW</option></select>
           <button className="btn-search" type="submit">Search</button>
         </div></form></div>
-      {msg && <div className="bs-msg" data-t={msg.t}>{msg.s}</div>}
+      {msg && (msg.t === 'err' || msg.keep) && <div className="bs-msg" data-t={msg.t}>{msg.s}</div>}
       {offline && <div className="bs-msg" data-t="warn">서버(catalog_books)를 읽지 못해 예시 3권만 보여 줘요. 이 상태에서는 만들거나 저장할 수 없어요.</div>}
       <div className="bs-split">
         <section className="bs-left">
