@@ -33,6 +33,7 @@ export function BookSummary() {
   const [text, setText] = useState(''); const [sum, setSum] = useState<Sum>(emptySum()); const [conf, setConf] = useState<Conf>(''); const [audio, setAudio] = useState(''); const [upd, setUpd] = useState('');
   const [edit, setEdit] = useState<Sum | null>(null); const [editConf, setEditConf] = useState<Conf>('');
   const [textPop, setTextPop] = useState<string | null>(null);
+  const [files, setFiles] = useState<File[]>([]); // 올려 둔(아직 분석 전) 음원 파일
   const [busy, setBusy] = useState(''); const [msg, setMsg] = useState<{ t: 'ok' | 'err'; s: string } | null>(null);
 
   async function loadList() {
@@ -55,7 +56,7 @@ export function BookSummary() {
   useEffect(() => { if (!msg) return; const t = setTimeout(() => setMsg(null), 6000); return () => clearTimeout(t); }, [msg]);
 
   async function open(code: string) {
-    setSel(code); setEdit(null); setText(''); setSum(emptySum()); setConf(''); setAudio(''); setUpd('');
+    setSel(code); setEdit(null); setFiles([]); setText(''); setSum(emptySum()); setConf(''); setAudio(''); setUpd('');
     if (offline) return;
     const { data } = await supabase.from('book_summaries').select('*').eq('code', code).maybeSingle();
     if (data) { setText(data.book_text ?? ''); setSum(fix(data.summary)); setConf(data.confidence ?? ''); setAudio(data.audio_name ?? ''); setUpd(data.updated_at ?? ''); }
@@ -80,9 +81,10 @@ export function BookSummary() {
   }
 
   /** 음원 올리기 → 책 원문(Text) 저장 → 요약 만들기·저장 */
-  async function onAudio(picked?: FileList | null) {
-    if (!picked?.length || !book) return;
-    const files = [...picked].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })); // 파일 이름 순서(1, 2, … 10)대로 이어 붙인다
+  function pick(picked?: FileList | null) { if (picked?.length) setFiles([...picked].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))); } // 파일 이름 순서(1, 2, … 10)대로 이어 붙인다
+  async function analyze() {
+    if (!files.length || !book) return;
+    if ((text || hasSum(sum)) && !window.confirm('이미 만들어 둔 Book Text와 요약이 있어요. 새로 분석하면 바뀌어요. 계속할까요?')) return;
     if (offline) { setMsg({ t: 'err', s: '서버에 연결된 상태에서만 만들 수 있어요.' }); return; }
     const code = book.code;
     try {
@@ -90,7 +92,7 @@ export function BookSummary() {
       for (const [fi, file] of files.entries()) { setBusy(`음원 ${fi + 1}/${files.length} 읽는 중…`); parts.push(await audioToText(file, (d, n) => setBusy(`음원 ${fi + 1}/${files.length}을 글자로 바꾸는 중… ${d}/${n}`))); }
       const t = parts.filter(Boolean).join('\n\n'); const names = files.map((x) => x.name).join(', ');
       if (t.length < 30) throw new Error('음원에서 글자를 거의 찾지 못했어요. 영어 음원이 맞는지 확인해 주세요.');
-      setText(t); setAudio(names); if (!(await persist(code, { text: t, sum, conf, audio: names }))) return;
+      setText(t); setAudio(names); setFiles([]); if (!(await persist(code, { text: t, sum, conf, audio: names }))) return;
       setBusy('요약 정보를 만드는 중…'); const r = await makeSummary(book, t);
       setSum(r.sum); setConf(r.conf); if (await persist(code, { text: t, sum: r.sum, conf: r.conf, audio: names })) setMsg({ t: 'ok', s: 'Book Text와 요약을 만들어 저장했어요.' });
     } catch (e) { setMsg({ t: 'err', s: (e as Error).message }); } finally { setBusy(''); }
@@ -171,9 +173,10 @@ export function BookSummary() {
             <div className="bs-body">
               <div className="bs-title"><b>{book.title}</b><span>{book.series || '-'} · {book.level}{book.lexile ? ` · Lexile ${book.lexile}` : ''}</span></div>
               <div className="bs-textbar">
-                <label className={`bs-btn teal ${busy ? 'dis' : ''}`}>음원 업로드<input type="file" accept="audio/*" multiple hidden disabled={!!busy} onChange={(ev) => { onAudio(ev.target.files); ev.target.value = ''; }} /></label>
+                <label className={`bs-btn ${busy ? 'dis' : ''}`}>음원 업로드<input type="file" accept="audio/*" multiple hidden disabled={!!busy} onChange={(ev) => { pick(ev.target.files); ev.target.value = ''; }} /></label>
+                <button type="button" className="bs-btn teal" disabled={!!busy || !files.length} onClick={analyze}>분석</button>
                 {text && <button type="button" className="bs-btn" onClick={() => setTextPop(text)}>Book Text 보기</button>}
-                <span className="bs-aud">{busy ? <b>{busy}</b> : audio ? `음원: ${audio}` : '음원을 올리면 Book Text와 요약이 자동으로 만들어져요. 음원이 여러 개면 한꺼번에 선택하세요(파일 이름 순서대로 이어 붙여요).'}</span>
+                <span className="bs-aud">{busy ? <b>{busy}</b> : files.length ? `올린 음원 ${files.length}개: ${files.map((x) => x.name).join(', ')} — [분석]을 누르면 Book Text와 요약을 만들어요.` : audio ? `분석한 음원: ${audio}` : '음원을 올리고 [분석]을 누르면 Book Text와 요약을 만들어요. 음원이 여러 개면 한꺼번에 선택하세요(파일 이름 순서대로 이어 붙여요).'}</span>
               </div>
               <h4>Confidence</h4>
               {e ? <select value={editConf} onChange={(ev) => setEditConf(ev.target.value as Conf)}><option value="">-</option><option>HIGH</option><option>MEDIUM</option><option>LOW</option></select> : conf ? <span className={`bs-conf ${conf}`}>{conf}</span> : <span className="muted">-</span>}
