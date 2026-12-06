@@ -29,7 +29,7 @@ const FULL: Tab[] = ['academy', 'bookc', 'billing', 'consult', 'schedule', 'rent
 export function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [ready, setReady] = useState(false);
-  const [tab, setTab] = useState<Tab>('units');
+  const [tab, setTab] = useState<Tab>('bookc');
   useEffect(() => {
     if (!configured) { setReady(true); return; }
     supabase.auth.getSession().then(({ data }) => { setSession(data.session); setReady(true); });
