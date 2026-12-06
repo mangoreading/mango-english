@@ -8,22 +8,23 @@ import { Books } from './pages/books/Books';
 import { Studio } from './pages/studio/Studio';
 import { Reading } from './pages/reading/Reading';
 import { BookContents } from './pages/bookc/BookContents';
+import { BookSummary } from './pages/booksummary/BookSummary';
 import { AcademyInfo } from './pages/academy/Academy';
 import { RentalPage, SchedulePage, type RentalTab } from './mf/MfPages';
 
-export type Tab = 'books' | 'units' | 'tpl' | 'types' | 'studio' | 'reading' | 'schedule' | 'academy' | 'bookc' | 'billing' | 'consult' | RentalTab;
+export type Tab = 'books' | 'units' | 'tpl' | 'types' | 'studio' | 'reading' | 'schedule' | 'academy' | 'bookc' | 'bsum' | 'billing' | 'consult' | RentalTab;
 /** MangoFarm 형식: 상단 메뉴(그룹) → 하위 탭 */
 const GROUPS: { k: string; n: string; tabs: [Tab, string][] }[] = [
   { k: 'academy', n: '학원관리', tabs: [['academy', '학원정보']] },
   { k: 'learn', n: '학습관리', tabs: [['schedule', '학습일정']] },
   { k: 'textbook', n: '교과서', tabs: [['books', '교재 관리'], ['units', '단원·콘텐츠'], ['tpl', '흐름 템플릿'], ['types', '활동 템플릿'], ['studio', '이미지/영상 제작']] },
-  { k: 'content', n: '상품 · 컨텐츠', tabs: [['bookc', 'Book/컨텐츠'], ['reading', 'PRE원서']] },
+  { k: 'content', n: '상품 · 컨텐츠', tabs: [['bookc', 'Book/컨텐츠'], ['reading', 'PRE원서'], ['bsum', 'Book Summary']] },
   { k: 'rental', n: '도서 대여', tabs: [['rentals', '대여 관리'], ['rstats', '학생별 대여현황'], ['rbooks', '대여 도서 관리']] },
   { k: 'billing', n: '청구 · 결제', tabs: [['billing', '청구·결제 내역']] },
   { k: 'consult', n: '상담 · 문의', tabs: [['consult', '가맹상담']] },
 ];
 const groupOf = (t: Tab) => GROUPS.find((g) => g.tabs.some(([k]) => k === t)) ?? GROUPS[0];
-const FULL: Tab[] = ['academy', 'bookc', 'billing', 'consult', 'schedule', 'rentals', 'rstats', 'rbooks']; // 좌측 목록 / 우측 상세 형식으로 화면 전체 폭을 쓰는 화면
+const FULL: Tab[] = ['academy', 'bookc', 'bsum', 'billing', 'consult', 'schedule', 'rentals', 'rstats', 'rbooks']; // 좌측 목록 / 우측 상세 형식으로 화면 전체 폭을 쓰는 화면
 
 
 export function App() {
@@ -113,6 +114,7 @@ function Main({ uid, tab, setTab }: { uid: string; tab: Tab; setTab: (t: Tab) =>
       {tab === 'reading' && <Reading />}
       {tab === 'academy' && <AcademyInfo />}
       {tab === 'bookc' && <BookContents />}
+      {tab === 'bsum' && <BookSummary />}
       {(tab === 'billing' || tab === 'consult') && <Soon name={tab === 'billing' ? '청구 · 결제' : '상담 · 문의'} />}
       {tab === 'schedule' && <SchedulePage />}
       {(tab === 'rentals' || tab === 'rstats' || tab === 'rbooks') && <RentalPage tab={tab} onTab={setTab} />}

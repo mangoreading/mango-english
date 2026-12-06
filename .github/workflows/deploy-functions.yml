@@ -23,3 +23,4 @@ jobs:
           supabase functions deploy gen-image --project-ref migqgdcewawndbezvfqv --yes
           supabase functions deploy tts --project-ref migqgdcewawndbezvfqv --yes
           supabase functions deploy stt --project-ref migqgdcewawndbezvfqv --yes
+          supabase functions deploy book-summary --project-ref migqgdcewawndbezvfqv --yes
