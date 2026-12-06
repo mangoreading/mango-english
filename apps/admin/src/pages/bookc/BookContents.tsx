@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import '../../mf/mf-pages.css';
 import { supabase } from '../../shared/supabase';
 
@@ -27,6 +27,8 @@ type TabKey = 'info' | 'guide' | 'vocab' | 'audio' | 'quiz' | 'wsent' | 'wq' | '
 const TABS: [TabKey, string][] = [['info', 'Info'], ['guide', 'Guide'], ['vocab', 'Vocab'], ['audio', 'Book음원'], ['quiz', 'Quiz'], ['wsent', 'WRT Sentence'], ['wq', 'WRT Question'], ['wrpt', 'WRT Book RPT'], ['ssent', 'SPK Sentence'], ['sdlg', 'SPK 대화문']];
 /** 목록 컬럼: dot = 등록 여부(●/○), 그 밖에는 등록된 개수 한 개 */
 const COLS: [TabKey, string, boolean][] = [['info', 'Info', true], ['guide', 'Guide', true], ['vocab', 'Vocab.', false], ['audio', '음원', true], ['quiz', 'Quiz', false], ['wsent', 'WRT Sentence', false], ['wq', 'WRT Question', false], ['wrpt', 'WRT Book RPT', false], ['ssent', 'SPK Sentence', false], ['sdlg', 'SPK 대화문', false]];
+/** 목록 머리글: 길면 두 줄로 */
+const HEAD2: Partial<Record<TabKey, [string, string]>> = { wsent: ['WRT', 'Sentence'], wq: ['WRT', 'Question'], wrpt: ['WRT', 'Book RPT'], ssent: ['SPK', 'Sentence'], sdlg: ['SPK', '대화문'] };
 const LEVELS = ['PRE', '1-A', '1-B', '1-C', '1-D', '2-A', '2-B', '2-C', '2-D', '3-A', '3-B', '3-C', '3-D', '4-A', '4-B', '4-C', '4-D', '5-A', '5-B', '5-C', '5-D'];
 const KEY = 'mango-english-bookcontents-v1';
 const today = () => { const d = new Date(); return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`; };
@@ -139,7 +141,7 @@ export function BookContents() {
           <div style={{ display: 'flex', gap: 8 }}><label className="btn-new" style={{ cursor: 'pointer' }}>엑셀 목록 가져오기<input type="file" accept=".json,application/json" hidden onChange={(e) => { importList(e.target.files?.[0]); e.target.value = ''; }} /></label><button type="button" className="btn-new" onClick={() => setToast('레벨 전체 재생성은 연동 준비 중이에요.')}>레벨 전체 재생성</button><button type="button" className="btn-new acad-new" onClick={() => setPop('')}>＋ New</button></div></div>
         <div className="tablebox"><table className="bc-t"><thead>
           <tr><th rowSpan={2}>No.</th><th colSpan={5} className="grp bc-g1">Book 정보</th><th colSpan={3} className="grp bc-g2">Book Level</th><th colSpan={COLS.length} className="grp bc-g3">컨텐츠 등록</th><th rowSpan={2}>사용<br />여부</th><th rowSpan={2}>등록일</th><th rowSpan={2}>보기/편집</th></tr>
-          <tr><th>Book Code</th><th>Book Title</th><th>Series</th><th>Genre</th><th>Theme</th><th>Book<br />Level</th><th>AR</th><th>Lexile</th>{COLS.map(([k, n]) => <th key={k}>{n}</th>)}</tr></thead>
+          <tr><th>Book Code</th><th>Book Title</th><th>Series</th><th>Genre</th><th>Theme</th><th>Book<br />Level</th><th>AR</th><th>Lexile</th>{COLS.map(([k, n]) => <th key={k} className={HEAD2[k] ? 'bc-h2' : ''}>{HEAD2[k] ? <>{HEAD2[k]![0]}<br />{HEAD2[k]![1]}</> : n}</th>)}</tr></thead>
           <tbody>{rows.length ? rows.map((b, i) => (
             <tr key={b.code} onClick={() => setPop(b.code)}>
               <td>{(cur - 1) * size + i + 1}</td><td>{b.code}</td><td className="l"><span className="bookcell"><Cover b={b} /><b style={{ fontWeight: 400 }}>{b.title}</b></span></td>
@@ -176,7 +178,7 @@ function ContentsPopup({ remote, db, setDb, startCode, onClose, note }: { remote
   const [level, setLevel] = useState(first?.level ?? '1-A');
   const [orig, setOrig] = useState<string | null>(first ? first.code : null); // null = 새 책
   const [d, setD] = useState<Book>(first ? structuredClone(first) : blankBook('1-A'));
-  const [tab, setTab] = useState<TabKey>('info');
+  const [tab, setTab] = useState<TabKey>('info'); const tabsRef = useRef<HTMLDivElement>(null);
   const [page, setPage] = useState(1); const [err, setErr] = useState(''); const [newSeries, setNewSeries] = useState<string | null>(null);
   const saved = orig ? db.books.find((b) => b.code === orig) : undefined;
   const dirty = JSON.stringify(d) !== JSON.stringify(saved ?? blankBook(d.level)) ;
@@ -184,7 +186,7 @@ function ContentsPopup({ remote, db, setDb, startCode, onClose, note }: { remote
   const ok = () => !dirty || window.confirm('저장하지 않은 변경이 있어요. 버리고 계속할까요?');
   const tryClose = () => { if (ok()) onClose(); };
   const levelBooks = db.books.filter((b) => b.level === level).sort((a, b) => (a.code > b.code ? 1 : -1));
-  const PS = 12; const pages = Math.max(1, Math.ceil(levelBooks.length / PS)); const cur = Math.min(page, pages);
+  const PS = 15; const pages = Math.max(1, Math.ceil(levelBooks.length / PS)); const cur = Math.min(page, pages);
   const pick = (b: Book | null) => { if (!ok()) return; setErr(''); setOrig(b ? b.code : null); setD(b ? structuredClone(b) : blankBook(level)); setTab('info'); };
   const up = <K extends keyof Book>(k: K, v: Book[K]) => setD((p) => ({ ...p, [k]: v }));
 
@@ -259,7 +261,7 @@ function ContentsPopup({ remote, db, setDb, startCode, onClose, note }: { remote
             {!levelBooks.length && <tr className="empty"><td colSpan={6}>이 레벨에는 책이 없어요. ＋ New로 추가해 보세요.</td></tr>}</tbody></table></div>
           <Pager total={levelBooks.length} page={cur} pages={pages} size={PS} setPage={setPage} /></section>
         <section className="bc-col bc-ed"><h3>Book 컨텐츠 등록{!orig && <span className="muted" style={{ fontSize: 12, marginLeft: 8 }}>새 책</span>}</h3>
-          <div className="bc-tabs">{TABS.map(([k, n]) => <button key={k} type="button" className={k === tab ? 'on' : ''} onClick={() => setTab(k)}>{n}{k !== 'info' && k !== 'guide' && k !== 'audio' && d.lists[k as ListKey].length > 0 && <small>{d.lists[k as ListKey].length}</small>}</button>)}</div>
+          <div className="bc-tabwrap"><button type="button" className="bc-arr" aria-label="이전 탭" onClick={() => tabsRef.current?.scrollBy({ left: -160, behavior: 'smooth' })}>‹</button><div className="bc-tabs" ref={tabsRef}>{TABS.map(([k, n]) => <button key={k} type="button" className={k === tab ? 'on' : ''} onClick={() => setTab(k)}>{n}{k !== 'info' && k !== 'guide' && k !== 'audio' && d.lists[k as ListKey].length > 0 && <small>{d.lists[k as ListKey].length}</small>}</button>)}</div><button type="button" className="bc-arr" aria-label="다음 탭" onClick={() => tabsRef.current?.scrollBy({ left: 160, behavior: 'smooth' })}>›</button></div>
           <div className="bc-edit">{tab === 'info' ? info : tab === 'guide' ? guide : tab === 'audio' ? audio : <ListEditor k={tab as ListKey} items={d.lists[tab as ListKey]} onChange={(items) => up('lists', { ...d.lists, [tab]: items })} />}</div></section>
       </div>
       <div className="bc-foot"><button type="button" className="bc-del" disabled={!orig} onClick={remove}>삭제</button>{err && <span className="hint bad">{err}</span>}<span style={{ flex: 1 }} /><button type="button" className="btn-save" onClick={save}>저장</button></div>

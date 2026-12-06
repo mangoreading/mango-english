@@ -292,3 +292,25 @@ h3 + .mx-sec { border-top:0; padding-top:6px; }
 .mf-page .bc-foot { flex:none; background:#eef1f6; border-top:1px solid var(--line); display:flex; align-items:center; gap:12px; padding:10px 22px; }
 .mf-page .bc-del { background:#555a66; color:#fff; border:0; border-radius:4px; padding:12px 26px; font-size:16px; font-weight:700; } .mf-page .bc-del:disabled { opacity:.4; }
 @media (max-width:1100px) { .mf-page .bc-body { grid-template-columns:1fr; overflow-y:auto; } }
+
+/* ---- Book/컨텐츠: 첨부 화면에 맞춘 다듬기 ---- */
+.mf-page table.bc-t th.bc-h2 { line-height:1.25; white-space:nowrap; min-width:76px; }
+.mf-page table.bc-t td { padding-top:3px; padding-bottom:3px; }
+.mf-page .bc-cover { width:34px; height:48px; border-radius:2px; }
+.mf-page .bc-cover.big { width:120px; height:180px; }
+.mf-page .bookcell { gap:8px; }
+.mf-page .bc-modal { background:#eef1f5; }
+.mf-page .bc-body { padding:8px 10px 0; gap:10px; }
+.mf-page .bc-col { background:#fff; border:1px solid var(--line); border-radius:4px; }
+.mf-page .bc-col h3 { font-weight:700; }
+.mf-page .bc-col table th { background:#e6f0f5; }
+.mf-page .bc-tabwrap { display:flex; align-items:center; gap:6px; flex:none; margin-bottom:8px; background:#fff; }
+.mf-page .bc-tabwrap .bc-tabs { flex:1; margin-bottom:0; background:#fff; scrollbar-width:none; }
+.mf-page .bc-tabwrap .bc-tabs::-webkit-scrollbar { display:none; }
+.mf-page .bc-arr { width:28px; height:28px; border-radius:50%; border:1px solid var(--line); background:#fff; color:#555; font-size:18px; line-height:1; padding:0; flex:none; }
+.mf-page .bc-tabs button.on { color:var(--teal); }
+.mf-page .bc-ed .frow { border-bottom:1px solid var(--line); }
+.mf-page .bc-ed .frow>.lab { background:#e8f3f1; align-items:center; padding:10px 12px; font-weight:600; }
+.mf-page .bc-ed .frow>.fv { padding:8px 0 8px 14px; }
+.mf-page .bc-ed .form { border-top:1px solid var(--line); border-bottom:0; }
+.mf-page .bc-foot { background:#eef1f5; border-top:0; }
