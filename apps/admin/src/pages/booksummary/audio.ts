@@ -1,8 +1,8 @@
 import { supabase } from '../../shared/supabase';
 
-/** 긴 음원을 말하기 평가 서버 함수(stt)가 받을 수 있는 짧은 조각(WAV 16kHz 모노, 약 18초 이하)으로 잘라 차례로 글자로 바꾼다.
+/** 긴 음원을 말하기 평가 서버 함수(transcribe, OpenAI)가 받을 수 있는 짧은 조각(WAV 16kHz 모노, 약 4분 이하)으로 잘라 차례로 글자로 바꾼다.
  *  조각 경계는 목표 길이 앞쪽 3초 안에서 소리가 가장 작은 곳(말 사이 쉬는 곳)에 둔다. */
-const RATE = 16000, MAX_S = 18, SEEK_S = 3;
+const RATE = 16000, MAX_S = 240, SEEK_S = 8; // 4분(약 7.7MB) 조각. OpenAI 한 번에 25MB 까지
 
 async function decode(file: File): Promise<Float32Array> {
   const buf = await file.arrayBuffer();
@@ -28,9 +28,9 @@ function wav(pcm: Float32Array): Blob {
   return new Blob([b], { type: 'audio/wav' });
 }
 async function sttOnce(piece: Blob): Promise<string> {
-  const { data, error } = await supabase.functions.invoke('stt', { body: piece, headers: { 'Content-Type': 'audio/wav', 'x-ref': '' } });
+  const { data, error } = await supabase.functions.invoke('transcribe', { body: piece, headers: { 'Content-Type': 'audio/wav' } });
   if (error) { let msg = (error as Error).message; try { const j = await (error as unknown as { context: Response }).context.json(); msg = j.error ?? msg; } catch { /* 그대로 */ } throw new Error(msg); }
-  const d = data as { text?: string; display?: string } | null; return (d?.display || d?.text || '').trim();
+  return String((data as { text?: string } | null)?.text ?? '').trim();
 }
 
 export async function audioToText(file: File, onProgress: (done: number, total: number) => void): Promise<string> {

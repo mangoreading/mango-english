@@ -24,3 +24,4 @@ jobs:
           supabase functions deploy tts --project-ref migqgdcewawndbezvfqv --yes
           supabase functions deploy stt --project-ref migqgdcewawndbezvfqv --yes
           supabase functions deploy book-summary --project-ref migqgdcewawndbezvfqv --yes
+          supabase functions deploy transcribe --project-ref migqgdcewawndbezvfqv --yes
