@@ -14,6 +14,8 @@ interface Meta { confidence: Conf; audio_name: string; has_text: boolean; has_su
 const emptySum = (): Sum => ({ overview: '', characters: [], plot: { beginning: '', middle: '', end: '' }, events: [], settings: [], themes: [], details: [] });
 const hasSum = (s: Partial<Sum> | undefined) => !!s && !!(s.overview || s.characters?.length || s.plot?.beginning || s.events?.length);
 const fix = (s: Partial<Sum> | undefined): Sum => ({ ...emptySum(), ...(s ?? {}), plot: { ...emptySum().plot, ...(s?.plot ?? {}) }, characters: s?.characters ?? [], settings: s?.settings ?? [], events: s?.events ?? [], themes: s?.themes ?? [], details: s?.details ?? [] });
+/** 문장이 끝날 때마다 줄을 바꿔 읽기 좋게 한다(이미 줄이 나뉜 글은 그대로 둔다) */
+const sentences = (t: string) => t.replace(/(?<!\b(?:Mr|Mrs|Ms|Dr|St|Jr|Sr))([.!?]["'”’)]*)[ \t]+(?=["'“‘(]?[A-Z0-9])/g, '$1\n');
 const lines = (a: string[]) => a.join('\n');
 const toLines = (t: string) => t.split('\n').map((x) => x.trim()).filter(Boolean);
 const dateOf = (iso: string) => { const d = new Date(iso); return `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}.`; };
@@ -90,7 +92,7 @@ export function BookSummary() {
     try {
       const parts: string[] = [];
       for (const [fi, file] of files.entries()) { setBusy(`음원 ${fi + 1}/${files.length} 읽는 중…`); parts.push(await audioToText(file, (d, n) => setBusy(`음원 ${fi + 1}/${files.length}을 글자로 바꾸는 중… ${d}/${n}`))); }
-      const t = parts.filter(Boolean).join('\n\n'); const names = files.map((x) => x.name).join(', ');
+      const t = sentences(parts.filter(Boolean).join('\n\n')); const names = files.map((x) => x.name).join(', ');
       if (t.length < 30) throw new Error('음원에서 글자를 거의 찾지 못했어요. 영어 음원이 맞는지 확인해 주세요.');
       setText(t); setAudio(names); setFiles([]); if (!(await persist(code, { text: t, sum, conf, audio: names }))) return;
       setBusy('요약 정보를 만드는 중…'); const r = await makeSummary(book, t);
@@ -175,7 +177,7 @@ export function BookSummary() {
               <div className="bs-textbar">
                 <label className={`bs-btn ${busy ? 'dis' : ''}`}>음원 업로드<input type="file" accept="audio/*" multiple hidden disabled={!!busy} onChange={(ev) => { pick(ev.target.files); ev.target.value = ''; }} /></label>
                 <button type="button" className="bs-btn teal" disabled={!!busy || !files.length} onClick={analyze}>분석</button>
-                {text && <button type="button" className="bs-btn" onClick={() => setTextPop(text)}>Book Text 보기</button>}
+                {text && <button type="button" className="bs-btn" onClick={() => setTextPop(sentences(text))}>Book Text 보기</button>}
                 <span className="bs-aud">{busy ? <b>{busy}</b> : files.length ? `올린 음원 ${files.length}개: ${files.map((x) => x.name).join(', ')} — [분석]을 누르면 Book Text와 요약을 만들어요.` : audio ? `분석한 음원: ${audio}` : '음원을 올리고 [분석]을 누르면 Book Text와 요약을 만들어요. 음원이 여러 개면 한꺼번에 선택하세요(파일 이름 순서대로 이어 붙여요).'}</span>
               </div>
               <h4>Confidence</h4>
@@ -216,8 +218,8 @@ function TextPopup({ title, text, onClose, onSave }: { title: string; text: stri
   const close = () => { if (!dirty || window.confirm('저장하지 않은 변경이 있어요. 닫을까요?')) onClose(); };
   useEffect(() => { const h = (ev: KeyboardEvent) => { if (ev.key === 'Escape') close(); }; window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); });
   return (
-    <div className="bs-pop" role="dialog" aria-modal="true" onClick={close}>
-      <div className="bs-pbox" onClick={(ev) => ev.stopPropagation()}>
+    <div className="bs-pop" role="dialog" aria-modal="true">
+      <div className="bs-pbox">
         <div className="bs-ph"><b>Book Text</b><span>{title}</span><button type="button" aria-label="닫기" onClick={close}>✕</button></div>
         <textarea className="bs-ptext" value={t} onChange={(ev) => setT(ev.target.value)} spellCheck={false} />
         <div className="bs-pf"><span className="hint">{t.trim() ? t.trim().split(/\s+/).length : 0} words — 음원에서 변환한 글이에요. 틀린 곳은 고쳐서 저장할 수 있어요.</span>
