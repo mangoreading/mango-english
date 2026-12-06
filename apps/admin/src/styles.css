@@ -223,7 +223,7 @@ h3 + .mx-sec { border-top:0; padding-top:6px; }
 .mf-page table.acad-t th, .mf-page table.acad-t td { padding-left:4px; padding-right:4px; font-size:12.5px; }
 
 /* MangoFarm 로고 · 푸터 */
-.mx-brand img { display:none; }
+.mx-brand img { display:block; height:36px; width:auto; background:none; padding:0; border-radius:0; }
 .mx-logo { display:flex; align-items:center; font-weight:700; font-size:26px; letter-spacing:-.3px; color:#fff; white-space:nowrap; }
 .mx-logo .m { color:var(--mango); }
 .mx-logo .dot { display:inline-block; width:22px; height:22px; border-radius:50%; background:var(--mango); margin:0 1px; box-shadow:inset -4px -3px 0 rgba(0,0,0,.12); }
@@ -233,7 +233,23 @@ h3 + .mx-sec { border-top:0; padding-top:6px; }
 .mx-foot-links i { margin:0; }
 .mx-foot p { line-height:1.8; } .mx-foot a { color:#e6e7ea; }
 
-/* 상단 메뉴(검은 줄 + 경로·탭 줄)는 고정, 아래 내용만 스크롤 */
-.mx-top { position:sticky; top:0; z-index:30; }
-.mx-sub { position:sticky; top:64px; z-index:29; }
-@media (max-width:900px) { .mx-top { position:static; } .mx-sub { position:static; } }
+/* 상단 메뉴(로고·메뉴 줄 + 경로·탭 줄)는 고정하고, 그 아래 영역(내용 + 푸터)만 자체 스크롤 */
+.mx-app { height:100vh; display:flex; flex-direction:column; overflow:hidden; min-height:0; }
+.mx-top, .mx-sub { position:static; flex:none; }
+.mx-body { flex:1; min-height:0; overflow-y:auto; scrollbar-gutter:stable; }
+
+.mx-top .mx-brand img { height:36px; background:none; padding:0; border-radius:0; }
+
+/* 학원정보 > 상품정보 */
+.mf-page .acad-prod { background:#f8fafc; padding:14px 16px 16px; border-top:1px solid var(--ink); }
+.mf-page .acad-prod-h { margin:0 0 12px; font-size:13px; }
+.mf-page .acad-prod-body { display:flex; gap:16px; }
+.mf-page .acad-prod-side { display:flex; flex-direction:column; gap:8px; width:170px; flex:none; padding-right:16px; border-right:1px solid var(--line); }
+.mf-page .acad-prod-side button { border:0; border-radius:4px; padding:11px 14px; text-align:left; font-weight:700; background:#e6e8ee; color:#9aa1ae; }
+.mf-page .acad-prod-side button.on { background:#2b5bd7; color:#fff; }
+.mf-page .acad-prod-main { flex:1; min-width:0; }
+.mf-page .acad-prod-item { margin-bottom:18px; }
+.mf-page .acad-chk { display:flex; align-items:center; gap:8px; min-width:190px; font-size:14px; }
+.mf-page .acad-chk input { accent-color:var(--teal); width:18px; height:18px; margin:0; }
+.mf-page .acad-price { width:110px; text-align:right; height:32px; border:1px solid var(--line); border-radius:3px; padding:0 8px; background:#fff; }
+.mf-page .acad-prod-note { margin:8px 0 0 0; padding-left:2px; font-size:12px; color:#2b5bd7; }

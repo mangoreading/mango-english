@@ -3,7 +3,13 @@ import '../../mf/mf-pages.css';
 
 /** 학원관리 > 학원정보 — MangoFarm 형식(좌측 목록 / 우측 상세). 지금은 예시 데이터를 브라우저(localStorage)에 저장한다. 서버 테이블 연동은 다음 단계. */
 type Status = '계약중' | '계약해지' | '일시정지' | '시범운영';
+type Role = '원장님' | '관리자' | '강사'; type UStatus = 'Active' | 'Inactive' | '일시정지';
+/** 원장정보: 학원 계정(비밀번호는 저장하지 않는다 — 실제 로그인 계정 연동 때 서버에서 처리) */
+interface User { uid: string; role: Role; nameKo: string; nameEn: string; loginId: string; phone: string; status: UStatus; pwSet: boolean }
+interface Tax { kind: '사업자' | '개인(현금영수증)'; b1: string; b2: string; b3: string; bizName: string; rep: string; zip: string; addr: string; addr2: string; item: string; sector: string; mailId: string; mailDomain: string; manager: string; phone: string; memo: string; done?: boolean }
+interface Prod { on: boolean; price: number }
 interface Academy {
+  users: User[]; products: Record<string, Prod>; tax: Tax;
   id: string; code: string; group: string; name: string; rep: string; phone: string; emailId: string; emailDomain: string;
   zip: string; addr: string; addr2: string; consent: boolean; logo: string; status: Status; reg: string; memo: string;
   mReading: number; mWriting: number; mSchool: number;
@@ -12,8 +18,11 @@ const KEY = 'mango-english-academies-v1';
 const STATUSES: Status[] = ['계약중', '계약해지', '일시정지', '시범운영'];
 const today = () => { const d = new Date(); return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`; };
 const region = (a: Academy) => a.addr.split(' ').slice(0, 2).join(' ');
+const blankTax = (): Tax => ({ kind: '사업자', b1: '', b2: '', b3: '', bizName: '', rep: '', zip: '', addr: '', addr2: '', item: '', sector: '', mailId: '', mailDomain: '', manager: '', phone: '', memo: '' });
+const defProducts = (): Record<string, Prod> => ({ mr: { on: false, price: 18000 }, mrEvent: { on: false, price: 0 }, mw: { on: false, price: 0 }, ms: { on: false, price: 0 } });
+const norm = (a: Academy): Academy => ({ ...a, users: a.users ?? [], products: { ...defProducts(), ...(a.products ?? {}) }, tax: { ...blankTax(), ...(a.tax ?? {}) } });
 const mk = (n: number, group: string, name: string, rep: string, phone: string, id: string, dom: string, addr: string, status: Status, reg: string, m: [number, number, number]): Academy =>
-  ({ id: `A${n}`, code: `CM-${String(n).padStart(3, '0')}`, group, name, rep, phone, emailId: id, emailDomain: dom, zip: '', addr, addr2: '', consent: false, logo: '', status, reg, memo: '', mReading: m[0], mWriting: m[1], mSchool: m[2] });
+  ({ users: [], products: defProducts(), tax: blankTax(), id: `A${n}`, code: `CM-${String(n).padStart(3, '0')}`, group, name, rep, phone, emailId: id, emailDomain: dom, zip: '', addr, addr2: '', consent: false, logo: '', status, reg, memo: '', mReading: m[0], mWriting: m[1], mSchool: m[2] });
 const SEED: Academy[] = [
   mk(106, 'Mango 직영', '예시 영어학원 A', '홍길동', '010-0000-0106', 'sample106', 'example.com', '경기 고양시 일산동구', '계약중', '2026.11.29', [8, 0, 0]),
   mk(105, '', '예시 영어학원 B', '김가나', '010-0000-0105', 'sample105', 'example.com', '서울 서초구', '시범운영', '2026.11.04', [6, 0, 0]),
@@ -24,10 +33,10 @@ const SEED: Academy[] = [
   mk(1, 'Mango 직영', '망고 본원(예시)', '대표', '02-0000-0001', 'sample001', 'example.com', '서울 강남구', '시범운영', '2026.02.27', [32, 0, 0]),
 ];
 function load(): { list: Academy[]; groups: string[] } {
-  try { const j = JSON.parse(localStorage.getItem(KEY) ?? 'null'); if (j?.list) return j; } catch { /* 저장소를 못 읽으면 예시로 시작 */ }
-  return { list: SEED, groups: ['Mango 직영'] };
+  try { const j = JSON.parse(localStorage.getItem(KEY) ?? 'null'); if (j?.list) return { ...j, list: j.list.map(norm) }; } catch { /* 저장소를 못 읽으면 예시로 시작 */ }
+  return { list: SEED.map(norm), groups: ['Mango 직영'] };
 }
-const blank = (): Academy => ({ id: '', code: '', group: '', name: '', rep: '', phone: '', emailId: '', emailDomain: '', zip: '', addr: '', addr2: '', consent: false, logo: '', status: '계약중', reg: '', memo: '', mReading: 0, mWriting: 0, mSchool: 0 });
+const blank = (): Academy => ({ users: [], products: defProducts(), tax: blankTax(), id: '', code: '', group: '', name: '', rep: '', phone: '', emailId: '', emailDomain: '', zip: '', addr: '', addr2: '', consent: false, logo: '', status: '계약중', reg: '', memo: '', mReading: 0, mWriting: 0, mSchool: 0 });
 const pillCls = (s: Status) => (s === '계약중' ? 'p-on' : s === '시범운영' ? 'p-warn' : s === '일시정지' ? 'p-stop' : 'p-late');
 const TABS = ['학원정보', '원장정보', '상품정보', '세금 계산서 정보'];
 
@@ -85,6 +94,8 @@ export function AcademyInfo() {
     if (!file) return; if (file.size > 300 * 1024) { setErr('로고 파일은 300KB 이하로 올려 주세요.'); return; }
     const r = new FileReader(); r.onload = () => set('logo', String(r.result)); r.readAsDataURL(file);
   }
+  const commit = (next: Academy, msg: string) => { setDb((d) => ({ ...d, list: d.list.map((a) => (a.id === next.id ? next : a)) })); setForm(next); setErr(''); setToast(msg); };
+  const tabProps: TabProps = { form, all: db.list, commit, fail: setErr, note: setToast };
   const totals = (k: 'mReading' | 'mWriting' | 'mSchool', v: number) => (v ? <span className="link">{v}</span> : '-');
 
   return (
@@ -123,7 +134,11 @@ export function AcademyInfo() {
         <aside className="right wrap">
           <div className="rtop"><h3>{sel ? form.name || '학원 정보' : '학원 등록'}</h3><button type="button" className="btn-outline" disabled={!sel} onClick={() => setToast('바로접속은 연동 준비 중이에요.')}>바로접속</button></div>
           <div className="rtabs">{TABS.map((t, i) => <div key={t} className={`tab ${i === tab ? 'on' : ''}`} onClick={() => setTab(i)}>{t}</div>)}</div>
-          {tab !== 0 ? <p className="hint" style={{ padding: 24 }}>{TABS[tab]}는 준비 중이에요.</p> : (
+          {tab !== 0 && !sel ? <p className="hint" style={{ padding: 24 }}>학원정보를 먼저 등록한 뒤 {TABS[tab]}를 입력할 수 있어요.</p>
+          : tab === 1 ? <OwnerTab key={sel} {...tabProps} />
+          : tab === 2 ? <ProductTab key={sel} {...tabProps} />
+          : tab === 3 ? <TaxTab key={sel} {...tabProps} />
+          : (
             <div className="form">
               <div className="frow"><div className="lab">학원 Code</div><div className="fv"><input readOnly value={form.code || '자동 생성됩니다.'} /></div></div>
               <div className="frow"><div className="lab">학원그룹</div><div className="fv">
@@ -153,8 +168,118 @@ export function AcademyInfo() {
           {tab === 0 && <div className="actions">{sel && <button type="button" className="btn-gray" onClick={remove}>삭제</button>}<button type="button" className="btn-save" onClick={save}>{sel ? '저장' : '등록'}</button></div>}
         </aside>
       </main>
-      <div className="mf-demo">학원정보 · 예시 데이터 <span className="demo-note">(<button type="button" onClick={() => { setDb({ list: SEED, groups: ['Mango 직영'] }); pick(null); setToast('예시 데이터로 초기화했어요.'); }}>예시 데이터로 초기화</button>)</span></div>
+      <div className="mf-demo">학원정보 · 예시 데이터 <span className="demo-note">(<button type="button" onClick={() => { setDb({ list: SEED.map(norm), groups: ['Mango 직영'] }); pick(null); setToast('예시 데이터로 초기화했어요.'); }}>예시 데이터로 초기화</button>)</span></div>
       {toast && <div className="toast show">{toast}</div>}
     </div>
   );
+}
+
+/* ===================== 우측 상세: 원장정보 / 상품정보 / 세금 계산서 정보 ===================== */
+interface TabProps { form: Academy; all: Academy[]; commit: (next: Academy, msg: string) => void; fail: (m: string) => void; note: (m: string) => void }
+const digits = (v: string) => v.replace(/\D/g, '');
+const PW_RE = /^[A-Za-z][A-Za-z0-9!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]{5,29}$/;
+const Row = ({ label, req, children }: { label: string; req?: boolean; children: React.ReactNode }) => <div className="frow"><div className="lab">{label}{req && <span className="req">*</span>}</div><div className="fv">{children}</div></div>;
+const Radios = <T extends string>({ value, options, onChange }: { value: T; options: T[]; onChange: (v: T) => void }) => <div className="radios">{options.map((o) => <label key={o}><input type="radio" checked={value === o} onChange={() => onChange(o)} />{o}</label>)}</div>;
+
+function OwnerTab({ form, all, commit, fail, note }: TabProps) {
+  const blankU = (): User => ({ uid: '', role: '원장님', nameKo: '', nameEn: '', loginId: '', phone: '', status: 'Active', pwSet: false });
+  const [u, setU] = useState<User>(form.users[0] ?? blankU());
+  const [pw1, setPw1] = useState(''); const [pw2, setPw2] = useState('');
+  const isNew = !u.uid; const err = fail;
+  const up = <K extends keyof User>(k: K, v: User[K]) => setU((p) => ({ ...p, [k]: v }));
+  const choose = (x: User | null) => { setU(x ?? blankU()); setPw1(''); setPw2(''); err(''); };
+  function save() {
+    if (!u.nameKo.trim()) return err('이름(한글)을 입력해 주세요.');
+    const id = u.loginId.trim(); if (!id) return err('아이디를 입력해 주세요.');
+    if (all.some((a) => a.users.some((x) => x.loginId === id && x.uid !== u.uid))) return err('이미 사용 중인 아이디예요.');
+    if (isNew && !pw1) return err('비밀번호를 입력해 주세요.');
+    if (pw1 || pw2) { if (!PW_RE.test(pw1)) return err('비밀번호는 영문으로 시작하고, 영문/숫자/특수문자 6~30자리로 입력해 주세요.'); if (pw1 !== pw2) return err('비밀번호 확인이 일치하지 않아요.'); }
+    if (u.phone && !/^\d{10,11}$/.test(digits(u.phone))) return err('휴대폰은 숫자만 10~11자리로 입력해 주세요.');
+    const saved: User = { ...u, loginId: id, uid: u.uid || `U${Date.now()}`, pwSet: u.pwSet || !!pw1 };
+    const users = isNew ? [...form.users, saved] : form.users.map((x) => (x.uid === saved.uid ? saved : x));
+    commit({ ...form, users }, '저장했어요.'); setU(saved); setPw1(''); setPw2('');
+  }
+  return (<>
+    {form.users.length > 0 && <div className="chips" style={{ marginBottom: 10 }}>{form.users.map((x) => <button key={x.uid} type="button" className={x.uid === u.uid ? 'on' : ''} onClick={() => choose(x)}>{x.nameKo} ({x.role})</button>)}</div>}
+    <div className="form">
+      <Row label="사용자 구분" req><Radios value={u.role} options={['원장님', '관리자', '강사']} onChange={(v) => up('role', v)} /></Row>
+      <Row label="이름(한글)" req><input value={u.nameKo} onChange={(e) => up('nameKo', e.target.value)} /></Row>
+      <Row label="이름(영어)"><input value={u.nameEn} onChange={(e) => up('nameEn', e.target.value)} /></Row>
+      <Row label="아이디" req><input readOnly={!isNew} value={u.loginId} onChange={(e) => up('loginId', e.target.value)} /></Row>
+      <Row label="비밀번호" req>
+        <div className="inl"><input type="password" autoComplete="new-password" placeholder={u.pwSet ? '변경할 때만 입력' : ''} value={pw1} onChange={(e) => setPw1(e.target.value)} /><span className="hint" style={{ whiteSpace: 'nowrap' }}>영문 시작, 영문/숫자/특수문자 6~30자리</span></div>
+        <div className="inl"><input type="password" autoComplete="new-password" placeholder="비밀번호 확인" value={pw2} onChange={(e) => setPw2(e.target.value)} /><button type="button" className="btn-gray" style={{ padding: '6px 12px', whiteSpace: 'nowrap', flex: 'none' }} disabled={isNew} onClick={() => note('비밀번호 초기화는 로그인 계정 연동 후 사용할 수 있어요.')}>비밀번호초기화</button></div>
+      </Row>
+      <Row label="휴대폰"><input placeholder="숫자만입력 ('-'제외)" value={u.phone} onChange={(e) => up('phone', e.target.value)} /></Row>
+      <Row label="상태"><Radios value={u.status} options={['Active', 'Inactive', '일시정지']} onChange={(v) => up('status', v)} /></Row>
+    </div>
+    <div className="actions" style={{ justifyContent: 'space-between' }}><button type="button" className="btn-new acad-new" onClick={() => choose(null)}>＋ New</button><button type="button" className="btn-save" onClick={save}>저장</button></div>
+    <p className="hint" style={{ marginTop: 8 }}>비밀번호는 이 화면에 저장하지 않아요. 실제 로그인 계정 연동 때 서버에서 처리합니다.</p>
+  </>);
+}
+
+const PROD_GROUPS: { name: string; items: { key: string; label: string; note?: string }[] }[] = [
+  { name: 'Mango Reading', items: [
+    { key: 'mr', label: 'M Reading', note: '* 도서 구독형 상품입니다. 무제한 이용할 수 있으며, 1개월 단위 과금됩니다.' },
+    { key: 'mrEvent', label: 'M Reading(이벤트)', note: '* 1주일간 이벤트/마케팅 형태로 사용할 수 있으며, 무료로 이용 가능합니다.' }] },
+  { name: 'Mango AI Writing', items: [{ key: 'mw', label: 'M Writing' }] },
+  { name: 'Mango School', items: [{ key: 'ms', label: 'M School' }] },
+];
+function ProductTab({ form, commit }: TabProps) {
+  const [g, setG] = useState(0); const [pr, setPr] = useState(form.products);
+  const set = (k: string, v: Partial<Prod>) => setPr((p) => ({ ...p, [k]: { ...p[k], ...v } }));
+  return (
+    <div className="acad-prod">
+      <p className="acad-prod-h">해당 (교육)기관에서 도입하는 상품과 가격정보를 등록해 주세요</p>
+      <div className="acad-prod-body">
+        <div className="acad-prod-side">{PROD_GROUPS.map((x, i) => <button key={x.name} type="button" className={i === g ? 'on' : ''} onClick={() => setG(i)}>{x.name}</button>)}</div>
+        <div className="acad-prod-main">{PROD_GROUPS[g].items.map((it) => (
+          <div key={it.key} className="acad-prod-item">
+            <div className="inl"><label className="acad-chk"><input type="checkbox" checked={pr[it.key].on} onChange={(e) => set(it.key, { on: e.target.checked })} />{it.label}</label>
+              <input className="acad-price" inputMode="numeric" value={pr[it.key].price.toLocaleString()} onChange={(e) => set(it.key, { price: parseInt(digits(e.target.value) || '0', 10) })} /><span>원/월</span></div>
+            {it.note && <p className="acad-prod-note">{it.note}</p>}
+          </div>))}
+          <div className="actions"><button type="button" className="btn-save" onClick={() => commit({ ...form, products: pr }, '저장했어요.')}>저장</button></div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function TaxTab({ form, commit, fail, note }: TabProps) {
+  const [t, setT] = useState<Tax>(form.tax);
+  const up = <K extends keyof Tax>(k: K, v: Tax[K]) => setT((p) => ({ ...p, [k]: v }));
+  const biz = t.kind === '사업자';
+  function load() { setT((p) => ({ ...p, bizName: form.name, rep: form.rep, zip: form.zip, addr: form.addr, addr2: form.addr2, phone: form.phone, mailId: form.emailId, mailDomain: form.emailDomain })); note('학원정보를 불러왔어요.'); }
+  function save() {
+    if (biz) {
+      if (digits(t.b1).length !== 3 || digits(t.b2).length !== 2 || digits(t.b3).length !== 5) return fail('사업자번호를 3-2-5자리 숫자로 입력해 주세요.');
+      if (!t.bizName.trim()) return fail('사업장명을 입력해 주세요.');
+      if (!t.item.trim() || !t.sector.trim()) return fail('종목과 업태를 입력해 주세요.');
+    }
+    if (!t.rep.trim()) return fail(biz ? '대표자명을 입력해 주세요.' : '성명을 입력해 주세요.');
+    if (!t.addr.trim()) return fail('사업자주소를 입력해 주세요.');
+    if (!t.mailId.trim() || !t.mailDomain.trim()) return fail('계산서 이메일을 입력해 주세요.');
+    if (!t.manager.trim()) return fail('결제담당자를 입력해 주세요.');
+    if (digits(t.phone).length < 9) return fail('전화번호를 숫자만 9~11자리로 입력해 주세요.');
+    commit({ ...form, tax: { ...t, done: true } }, t.done ? '저장했어요.' : '등록했어요.');
+  }
+  const btn = { padding: '6px 12px', whiteSpace: 'nowrap' as const, flex: 'none' as const };
+  return (<>
+    <div className="form">
+      <Row label="사업자종류" req><Radios value={t.kind} options={['사업자', '개인(현금영수증)']} onChange={(v) => up('kind', v)} /></Row>
+      {biz && <Row label="사업자번호" req><div className="inl"><input inputMode="numeric" maxLength={3} value={t.b1} onChange={(e) => up('b1', digits(e.target.value))} /><span>-</span><input inputMode="numeric" maxLength={2} value={t.b2} onChange={(e) => up('b2', digits(e.target.value))} /><span>-</span><input inputMode="numeric" maxLength={5} value={t.b3} onChange={(e) => up('b3', digits(e.target.value))} /></div></Row>}
+      {biz && <Row label="사업장명" req><div className="inl"><input value={t.bizName} onChange={(e) => up('bizName', e.target.value)} /><button type="button" className="btn-gray" style={btn} onClick={load}>학원정보불러오기</button></div></Row>}
+      <Row label={biz ? '대표자명' : '성명'} req><div className="inl"><input value={t.rep} onChange={(e) => up('rep', e.target.value)} />{!biz && <button type="button" className="btn-gray" style={btn} onClick={load}>학원정보불러오기</button>}</div></Row>
+      <Row label="사업자주소" req>
+        <div className="inl"><input placeholder="우편번호" value={t.zip} onChange={(e) => up('zip', e.target.value)} /><button type="button" className="btn-gray" style={btn} onClick={() => note('우편번호 검색은 연동 준비 중이에요. 주소를 직접 입력해 주세요.')}>우편번호 검색</button></div>
+        <input placeholder="주소" value={t.addr} onChange={(e) => up('addr', e.target.value)} /><input placeholder="상세주소" value={t.addr2} onChange={(e) => up('addr2', e.target.value)} /></Row>
+      {biz && <Row label="종목/업태" req><div className="inl"><input placeholder="종목" value={t.item} onChange={(e) => up('item', e.target.value)} /><input placeholder="업태" value={t.sector} onChange={(e) => up('sector', e.target.value)} /></div></Row>}
+      <Row label="계산서이메일" req><div className="inl"><input value={t.mailId} onChange={(e) => up('mailId', e.target.value)} /><span>@</span><input value={t.mailDomain} onChange={(e) => up('mailDomain', e.target.value)} /></div></Row>
+      <Row label="결제담당자" req><input value={t.manager} onChange={(e) => up('manager', e.target.value)} /></Row>
+      <Row label="전화번호" req><input placeholder="숫자만입력 ('-'제외 11자리 입력)" value={t.phone} onChange={(e) => up('phone', e.target.value)} /></Row>
+      <Row label="메모"><textarea placeholder="메모를 입력하세요" value={t.memo} onChange={(e) => up('memo', e.target.value)} /></Row>
+    </div>
+    <div className="actions"><button type="button" className="btn-save" onClick={save}>{t.done ? '저장' : '등록'}</button></div>
+  </>);
 }
