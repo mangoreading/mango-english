@@ -7,7 +7,10 @@ import { audioToText } from './audio';
  *  학습 컨텐츠(Book/컨텐츠)를 뽑기 전에 원문과 요약을 먼저 확보해 두는 사전 작업이다. 저장: Supabase(book_summaries). */
 interface Char { name: string; role: 'main' | 'supporting'; desc: string }
 interface Place { name: string; desc: string }
-interface Sum { overview: string; characters: Char[]; plot: { beginning: string; middle: string; end: string }; events: string[]; settings: Place[]; themes: string[]; details: string[] }
+interface Info { title: string; author: string; illustrator: string; year: string; publisher: string; series: string; seriesOrder: string; readingLevel: string; note: string; sources: { title: string; url: string }[] }
+interface Report { checked: number; verdict: string; fixed: { at: string; was: string; now: string; why: string }[]; removed: { at: string; was: string; why: string }[]; added: { at: string; now: string; why: string }[]; skipped: number }
+/** 근거 줄 번호: 모든 항목 끝에 [L12] 처럼 붙는다(Book Text의 줄 번호 = 비어 있지 않은 줄의 순서) */
+interface Sum { overview: string; characters: Char[]; relations: string[]; plot: { beginning: string; middle: string; end: string }; events: string[]; problem: { problem: string; attempts: string[]; solution: string }; clues: string[]; settings: Place[]; themes: string[]; details: string[]; quotes: string[]; vocab: string[]; patterns: string[]; textIssues: string[]; info?: Info; report?: Report }
 type Conf = '' | 'HIGH' | 'MEDIUM' | 'LOW';
 interface BookRow { code: string; title: string; series: string; level: string; lexile: number | null }
 interface Meta { confidence: Conf; audio_name: string; has_text: boolean; has_sum: boolean; updated_at: string }
@@ -31,9 +34,15 @@ async function proofread(b: { title: string; series: string; level: string }, te
   if (error) throw new Error(await fnError(error));
   const d = data as { canonical?: PF['canonical']; fixes?: Fix[] }; return { canonical: d.canonical, fixes: d.fixes ?? [] };
 }
-const emptySum = (): Sum => ({ overview: '', characters: [], plot: { beginning: '', middle: '', end: '' }, events: [], settings: [], themes: [], details: [] });
+const emptySum = (): Sum => ({ overview: '', characters: [], relations: [], plot: { beginning: '', middle: '', end: '' }, events: [], problem: { problem: '', attempts: [], solution: '' }, clues: [], settings: [], themes: [], details: [], quotes: [], vocab: [], patterns: [], textIssues: [] });
 const hasSum = (s: Partial<Sum> | undefined) => !!s && !!(s.overview || s.characters?.length || s.plot?.beginning || s.events?.length);
-const fix = (s: Partial<Sum> | undefined): Sum => ({ ...emptySum(), ...(s ?? {}), plot: { ...emptySum().plot, ...(s?.plot ?? {}) }, characters: s?.characters ?? [], settings: s?.settings ?? [], events: s?.events ?? [], themes: s?.themes ?? [], details: s?.details ?? [] });
+const fix = (s: Partial<Sum> | undefined): Sum => { const e = emptySum(); return { ...e, ...(s ?? {}), plot: { ...e.plot, ...(s?.plot ?? {}) }, problem: { ...e.problem, ...(s?.problem ?? {}), attempts: s?.problem?.attempts ?? [] },
+  characters: s?.characters ?? [], settings: s?.settings ?? [], relations: s?.relations ?? [], events: s?.events ?? [], clues: s?.clues ?? [], themes: s?.themes ?? [], details: s?.details ?? [], quotes: s?.quotes ?? [], vocab: s?.vocab ?? [], patterns: s?.patterns ?? [], textIssues: s?.textIssues ?? [] }; };
+/** 글 속의 [L12] 근거 표시를 눌러 Book Text의 그 줄로 가게 한다 */
+function Ev({ s, go }: { s: string; go: (a: number, b: number) => void }) {
+  return <>{s.split(/(\[L[^\]]*\])/).map((p, i) => { const m = /^\[(L[^\]]*)\]$/.exec(p); if (!m) return p; const n = [...m[1].matchAll(/\d+/g)].map((x) => +x[0]); if (!n.length) return p;
+    return <button type="button" key={i} className="bs-ev" title="Book Text에서 이 줄 보기" onClick={() => go(n[0], n[n.length - 1])}>{p}</button>; })}</>;
+}
 /** 문장이 끝날 때마다 줄을 바꿔 읽기 좋게 한다(이미 줄이 나뉜 글은 그대로 둔다) */
 const sentences = (t: string) => t.replace(/(?<!\b(?:Mr|Mrs|Ms|Dr|St|Jr|Sr))([.!?]["'”’)]*)[ \t]+(?=["'“‘(]?[A-Z0-9])/g, '$1\n');
 const lines = (a: string[]) => a.join('\n');
@@ -55,7 +64,7 @@ export function BookSummary() {
   const [text, setText] = useState(''); const [sum, setSum] = useState<Sum>(emptySum()); const [conf, setConf] = useState<Conf>(''); const [audio, setAudio] = useState(''); const [upd, setUpd] = useState('');
   const [edit, setEdit] = useState<Sum | null>(null); const [editConf, setEditConf] = useState<Conf>('');
   const [pf, setPf] = useState<PF>(emptyPF());
-  const [textPop, setTextPop] = useState<string | null>(null);
+  const [focus, setFocus] = useState<[number, number] | null>(null); const [textPop, setTextPop] = useState<string | null>(null);
   const [files, setFiles] = useState<File[]>([]); // 올려 둔(아직 분석 전) 음원 파일
   const [busy, setBusy] = useState(''); const [msg, setMsg] = useState<{ t: 'ok' | 'err'; s: string } | null>(null);
 
@@ -95,12 +104,23 @@ export function BookSummary() {
     }
     setMeta((m) => ({ ...m, [code]: { confidence: v.conf, audio_name: v.audio, has_text: !!v.text, has_sum: hasSum(v.sum), updated_at: now } })); setUpd(now); return true;
   }
-  async function makeSummary(b: BookRow, t: string): Promise<{ sum: Sum; conf: Conf }> {
-    const { data, error } = await supabase.functions.invoke('book-summary', { body: { title: b.title, series: b.series, level: b.level, lexile: b.lexile, text: t } });
-    if (error) throw new Error(await fnError(error));
-    const s = (data as { summary?: Partial<Sum> & { confidence?: Conf } }).summary; if (!s) throw new Error('요약을 받지 못했어요');
-    const c = (['HIGH', 'MEDIUM', 'LOW'].includes(String(s.confidence)) ? s.confidence : 'MEDIUM') as Conf;
-    return { sum: fix(s), conf: c };
+  /** 요약 만들기 3단계: ① 줄 번호 근거가 붙은 요약 → ② 원문과 다시 대조(고침·삭제·추가) → ③ 웹에서 책 정보 확인(실패해도 요약은 유지) */
+  async function makeSummary(b: BookRow, t: string): Promise<{ sum: Sum; conf: Conf; note: string }> {
+    const base = { title: b.title, series: b.series, level: b.level, lexile: b.lexile, text: sentences(t) };
+    const call = async <T,>(body: Record<string, unknown>): Promise<T> => { const { data, error } = await supabase.functions.invoke('book-summary', { body: { ...base, ...body } }); if (error) throw new Error(await fnError(error)); return data as T; };
+    setBusy('① 요약을 뽑는 중… (원문 줄마다 근거를 붙여요)');
+    const a = await call<{ summary?: Partial<Sum>; confidence?: Conf; noEvidence?: number }>({ mode: 'summary' }); if (!a.summary) throw new Error('요약을 받지 못했어요');
+    let sum = fix(a.summary); let conf = (['HIGH', 'MEDIUM', 'LOW'].includes(String(a.confidence)) ? a.confidence : 'MEDIUM') as Conf; let note = '';
+    try {
+      setBusy('② 원문과 한 줄씩 대조해 확인하는 중…');
+      const v = await call<{ summary?: Partial<Sum>; confidence?: Conf; report?: Report }>({ mode: 'verify', summary: sum });
+      if (v.summary) { sum = fix(v.summary); sum.report = v.report; if (['HIGH', 'MEDIUM', 'LOW'].includes(String(v.confidence))) conf = v.confidence as Conf; const r = v.report; if (r) note += ` 검증: 고침 ${r.fixed.length} · 삭제 ${r.removed.length} · 추가 ${r.added.length}.`; }
+    } catch (e) { note += ' (검증 단계 실패: ' + (e as Error).message + ' — 검증 전 요약이에요. [재생성]으로 다시 해 보세요.)'; if (conf === 'HIGH') conf = 'MEDIUM'; }
+    try {
+      setBusy('③ 웹에서 책 정보를 확인하는 중…');
+      const r = await call<{ info?: Info }>({ mode: 'info' }); if (r.info) sum.info = r.info;
+    } catch (e) { note += ' (책 정보 확인 실패: ' + (e as Error).message + ')'; }
+    return { sum, conf, note };
   }
 
   /** 음원 올리기 → 책 원문(Text) 저장 → 요약 만들기·저장 */
@@ -120,14 +140,14 @@ export function BookSummary() {
       try { const r = await proofread(book, t); const a = applyProof(t, r.fixes); tt = a.text; npf = { applied: a.applied, pending: a.pending, canonical: r.canonical }; note = ` 이름·철자 ${a.applied.length}건을 자동 교정했고, 확인이 필요한 ${a.pending.length}건은 Book Text 보기에서 볼 수 있어요.`; }
       catch (e) { note = ` (웹 검색 교정은 건너뛰었어요: ${(e as Error).message})`; }
       setText(tt); setAudio(names); setFiles([]); setPf(npf); if (!(await persist(code, { text: tt, sum, conf, audio: names, pf: npf }))) return;
-      setBusy('요약 정보를 만드는 중…'); const r = await makeSummary(book, tt);
-      setSum(r.sum); setConf(r.conf); if (await persist(code, { text: tt, sum: r.sum, conf: r.conf, audio: names, pf: npf })) setMsg({ t: 'ok', s: 'Book Text와 요약을 만들어 저장했어요.' + note });
+      const r = await makeSummary(book, tt);
+      setSum(r.sum); setConf(r.conf); if (await persist(code, { text: tt, sum: r.sum, conf: r.conf, audio: names, pf: npf })) setMsg({ t: 'ok', s: 'Book Text와 요약을 만들어 저장했어요.' + note + r.note });
     } catch (e) { setMsg({ t: 'err', s: (e as Error).message }); } finally { setBusy(''); }
   }
   async function regen() {
     if (!book || !text) return setMsg({ t: 'err', s: '먼저 음원을 올려 Book Text를 만들어 주세요.' });
     if (!window.confirm('Book Text를 바탕으로 요약을 다시 만들까요? 지금 요약은 바뀌어요.')) return;
-    try { setBusy('요약 정보를 만드는 중…'); const r = await makeSummary(book, text); setSum(r.sum); setConf(r.conf); if (await persist(book.code, { text, sum: r.sum, conf: r.conf, audio })) setMsg({ t: 'ok', s: '요약을 다시 만들었어요.' }); }
+    try { const r = await makeSummary(book, text); setSum(r.sum); setConf(r.conf); if (await persist(book.code, { text, sum: r.sum, conf: r.conf, audio })) setMsg({ t: 'ok', s: '요약을 다시 만들었어요.' + r.note }); }
     catch (e) { setMsg({ t: 'err', s: (e as Error).message }); } finally { setBusy(''); }
   }
   async function remove() {
@@ -136,7 +156,7 @@ export function BookSummary() {
     setMeta((m) => { const n = { ...m }; delete n[book.code]; return n; }); setText(''); setSum(emptySum()); setConf(''); setAudio(''); setUpd(''); setEdit(null); setMsg({ t: 'ok', s: '지웠어요.' });
   }
   async function saveEdit() { if (!book || !edit) return; if (await persist(book.code, { text, sum: edit, conf: editConf, audio })) { setSum(edit); setConf(editConf); setEdit(null); setMsg({ t: 'ok', s: '저장했어요.' }); } }
-  async function saveText(t: string, np: PF) { if (!book) return; if (await persist(book.code, { text: t, sum, conf, audio, pf: np })) { setText(t); setPf(np); setTextPop(null); setMsg({ t: 'ok', s: 'Book Text를 저장했어요.' }); } }
+  async function saveText(t: string, np: PF) { if (!book) return; if (await persist(book.code, { text: t, sum, conf, audio, pf: np })) { setText(t); setPf(np); setTextPop(null); setFocus(null); const moved = hasSum(sum) && sentences(t).split('\n').filter((x) => x.trim()).length !== sentences(text).split('\n').filter((x) => x.trim()).length; setMsg({ t: 'ok', s: 'Book Text를 저장했어요.' + (moved ? ' 줄 수가 바뀌어 요약의 근거 줄 번호가 어긋날 수 있어요. [재생성]으로 요약을 다시 만들어 주세요.' : '') }); } }
 
   /** 전체 AI 생성: Book Text는 있는데 요약이 없는 책의 요약을 차례로 만든다 */
   async function genAll() {
@@ -167,6 +187,13 @@ export function BookSummary() {
     return books.filter((b) => (!ap.level || b.level === ap.level) && (!s || b.series.toLowerCase().includes(s)) && (!q || (b.title + b.code).toLowerCase().includes(q)) && (!ap.conf || meta[b.code]?.confidence === ap.conf)); }, [books, meta, ap]);
   const pages = Math.max(1, Math.ceil(list.length / size)); const cur = Math.min(page, pages); const rows = list.slice((cur - 1) * size, cur * size);
   const e = edit; const shown = e ?? sum;
+  const go = (a: number, b: number) => { setFocus([a, b]); setTextPop(sentences(text)); };
+  /** 문장 목록(보기/편집) */
+  const lst = (title: string, key: 'relations' | 'clues' | 'quotes' | 'vocab' | 'patterns' | 'themes' | 'details' | 'events', rows = 6, always = true) => {
+    const v = shown[key]; if (!always && !e && !v.length) return null;
+    return <><h4>{title}</h4>{e ? <textarea rows={rows} placeholder="한 줄에 하나씩 (끝의 [L12] 는 근거 줄 번호)" value={lines(e[key])} onChange={(ev) => setEdit({ ...e, [key]: toLines(ev.target.value) })} />
+      : v.length ? <ul>{v.map((x, i) => <li key={i}><Ev s={x} go={go} /></li>)}</ul> : <span className="muted">-</span>}</>;
+  };
 
   return (
     <div className="mf-page bs">
@@ -207,24 +234,48 @@ export function BookSummary() {
               </div>
               <h4>Confidence</h4>
               {e ? <select value={editConf} onChange={(ev) => setEditConf(ev.target.value as Conf)}><option value="">-</option><option>HIGH</option><option>MEDIUM</option><option>LOW</option></select> : conf ? <span className={`bs-conf ${conf}`}>{conf}</span> : <span className="muted">-</span>}
-              <h4>Book Overview</h4>{e ? <textarea rows={5} value={e.overview} onChange={(ev) => setEdit({ ...e, overview: ev.target.value })} /> : <p>{shown.overview || <span className="muted">-</span>}</p>}
+              {shown.info && <><h4>Book Info <small className="muted">웹에서 확인한 책 정보 · 줄거리에는 쓰지 않아요</small></h4><div className="bs-info">
+                {([['제목', shown.info.title], ['저자', shown.info.author], ['삽화', shown.info.illustrator], ['출간', shown.info.year], ['출판사', shown.info.publisher], ['시리즈', [shown.info.series, shown.info.seriesOrder].filter(Boolean).join(' · ')], ['레벨', shown.info.readingLevel]] as const).filter(([, v]) => v).map(([k, v]) => <div key={k}><span>{k}</span>{v}</div>)}
+                {shown.info.note && <div className="note">{shown.info.note}</div>}
+                {shown.info.sources.length > 0 && <div className="src">{shown.info.sources.map((x, i) => <a key={i} href={x.url} target="_blank" rel="noreferrer noopener">{x.title || x.url}</a>)}</div>}</div></>}
+              <h4>Book Overview</h4>{e ? <textarea rows={6} value={e.overview} onChange={(ev) => setEdit({ ...e, overview: ev.target.value })} /> : <p>{shown.overview ? <Ev s={shown.overview} go={go} /> : <span className="muted">-</span>}</p>}
               <h4>Characters</h4>
               {e ? <>{e.characters.map((c, i) => <div className="bs-card" key={i}><div className="bs-row"><input placeholder="이름" value={c.name} onChange={(ev) => setEdit({ ...e, characters: e.characters.map((x, j) => (j === i ? { ...x, name: ev.target.value } : x)) })} />
                 <select value={c.role} onChange={(ev) => setEdit({ ...e, characters: e.characters.map((x, j) => (j === i ? { ...x, role: ev.target.value as Char['role'] } : x)) })}><option value="main">main</option><option value="supporting">supporting</option></select>
                 <button type="button" onClick={() => setEdit({ ...e, characters: e.characters.filter((_, j) => j !== i) })}>삭제</button></div>
-                <textarea rows={3} value={c.desc} onChange={(ev) => setEdit({ ...e, characters: e.characters.map((x, j) => (j === i ? { ...x, desc: ev.target.value } : x)) })} /></div>)}
+                <textarea rows={4} value={c.desc} onChange={(ev) => setEdit({ ...e, characters: e.characters.map((x, j) => (j === i ? { ...x, desc: ev.target.value } : x)) })} /></div>)}
                 <button type="button" className="bs-add" onClick={() => setEdit({ ...e, characters: [...e.characters, { name: '', role: 'supporting', desc: '' }] })}>＋ 인물 추가</button></>
-                : shown.characters.length ? shown.characters.map((c, i) => <div className="bs-card" key={i}><div className="bs-ct"><b>{c.name}</b><i>{c.role}</i></div><p>{c.desc}</p></div>) : <span className="muted">-</span>}
+                : shown.characters.length ? shown.characters.map((c, i) => <div className="bs-card" key={i}><div className="bs-ct"><b>{c.name}</b><i>{c.role}</i></div><p><Ev s={c.desc} go={go} /></p></div>) : <span className="muted">-</span>}
+              {lst('Relationships', 'relations', 5, false)}
               <h4>Plot Summary</h4>
-              {(['beginning', 'middle', 'end'] as const).map((k) => <div key={k}><h5>{k[0].toUpperCase() + k.slice(1)}</h5>{e ? <textarea rows={4} value={e.plot[k]} onChange={(ev) => setEdit({ ...e, plot: { ...e.plot, [k]: ev.target.value } })} /> : <p>{shown.plot[k] || <span className="muted">-</span>}</p>}</div>)}
-              <h4>Key Events</h4>{e ? <textarea rows={8} placeholder="한 줄에 하나씩" value={lines(e.events)} onChange={(ev) => setEdit({ ...e, events: toLines(ev.target.value) })} /> : shown.events.length ? <ul>{shown.events.map((x, i) => <li key={i}>{x}</li>)}</ul> : <span className="muted">-</span>}
+              {(['beginning', 'middle', 'end'] as const).map((k) => <div key={k}><h5>{k[0].toUpperCase() + k.slice(1)}</h5>{e ? <textarea rows={5} value={e.plot[k]} onChange={(ev) => setEdit({ ...e, plot: { ...e.plot, [k]: ev.target.value } })} /> : <p>{shown.plot[k] ? <Ev s={shown.plot[k]} go={go} /> : <span className="muted">-</span>}</p>}</div>)}
+              {(e || shown.problem.problem || shown.problem.solution || shown.problem.attempts.length > 0) && <><h4>Problem &amp; Solution</h4>
+                {e ? <><h5>Problem</h5><textarea rows={3} value={e.problem.problem} onChange={(ev) => setEdit({ ...e, problem: { ...e.problem, problem: ev.target.value } })} />
+                  <h5>Attempts (한 줄에 하나씩)</h5><textarea rows={5} value={lines(e.problem.attempts)} onChange={(ev) => setEdit({ ...e, problem: { ...e.problem, attempts: toLines(ev.target.value) } })} />
+                  <h5>Solution</h5><textarea rows={3} value={e.problem.solution} onChange={(ev) => setEdit({ ...e, problem: { ...e.problem, solution: ev.target.value } })} /></>
+                  : <><h5>Problem</h5><p>{shown.problem.problem ? <Ev s={shown.problem.problem} go={go} /> : <span className="muted">-</span>}</p>
+                    {shown.problem.attempts.length > 0 && <><h5>Attempts</h5><ol>{shown.problem.attempts.map((x, i) => <li key={i}><Ev s={x} go={go} /></li>)}</ol></>}
+                    <h5>Solution</h5><p>{shown.problem.solution ? <Ev s={shown.problem.solution} go={go} /> : <span className="muted">-</span>}</p></>}</>}
+              {lst('Key Events', 'events', 12)}
+              {lst('Clues & Reasoning', 'clues', 6, false)}
               <h4>Settings</h4>
               {e ? <>{e.settings.map((c, i) => <div className="bs-card" key={i}><div className="bs-row"><input placeholder="장소 이름" value={c.name} onChange={(ev) => setEdit({ ...e, settings: e.settings.map((x, j) => (j === i ? { ...x, name: ev.target.value } : x)) })} /><button type="button" onClick={() => setEdit({ ...e, settings: e.settings.filter((_, j) => j !== i) })}>삭제</button></div>
                 <textarea rows={3} value={c.desc} onChange={(ev) => setEdit({ ...e, settings: e.settings.map((x, j) => (j === i ? { ...x, desc: ev.target.value } : x)) })} /></div>)}
                 <button type="button" className="bs-add" onClick={() => setEdit({ ...e, settings: [...e.settings, { name: '', desc: '' }] })}>＋ 장소 추가</button></>
-                : shown.settings.length ? shown.settings.map((c, i) => <div className="bs-card" key={i}><div className="bs-ct"><b>{c.name}</b></div><p>{c.desc}</p></div>) : <span className="muted">-</span>}
-              <h4>Themes</h4>{e ? <textarea rows={4} placeholder="한 줄에 하나씩" value={lines(e.themes)} onChange={(ev) => setEdit({ ...e, themes: toLines(ev.target.value) })} /> : shown.themes.length ? <ul>{shown.themes.map((x, i) => <li key={i}>{x}</li>)}</ul> : <span className="muted">-</span>}
-              <h4>Memorable Details</h4>{e ? <textarea rows={6} placeholder="한 줄에 하나씩" value={lines(e.details)} onChange={(ev) => setEdit({ ...e, details: toLines(ev.target.value) })} /> : shown.details.length ? <ul>{shown.details.map((x, i) => <li key={i}>{x}</li>)}</ul> : <span className="muted">-</span>}
+                : shown.settings.length ? shown.settings.map((c, i) => <div className="bs-card" key={i}><div className="bs-ct"><b>{c.name}</b></div><p><Ev s={c.desc} go={go} /></p></div>) : <span className="muted">-</span>}
+              {lst('Themes', 'themes', 4)}
+              {lst('Memorable Details', 'details', 10)}
+              {lst('Key Quotes', 'quotes', 8, false)}
+              {lst('Vocabulary', 'vocab', 8, false)}
+              {lst('Sentence Patterns', 'patterns', 5, false)}
+              {shown.textIssues.length > 0 && <><h4>Text Issues <small className="muted">원문에서 의심되는 줄 — Book Text에서 고치면 정확해져요</small></h4>
+                {e ? <textarea rows={4} value={lines(e.textIssues)} onChange={(ev) => setEdit({ ...e, textIssues: toLines(ev.target.value) })} /> : <ul>{shown.textIssues.map((x, i) => <li key={i}><Ev s={x.replace(/\bL(\d+)\b/g, '[L$1]')} go={go} /></li>)}</ul>}</>}
+              {shown.report && <details className="bs-rep"><summary>검증 리포트 — {shown.report.checked}개 확인 · 고침 {shown.report.fixed.length} · 삭제 {shown.report.removed.length} · 추가 {shown.report.added.length}{shown.report.skipped ? ` · 적용 못 함 ${shown.report.skipped}` : ''}</summary>
+                {shown.report.verdict && <p className="v">{shown.report.verdict}</p>}
+                {shown.report.fixed.map((x, i) => <div key={'f' + i} className="rp"><b>고침 · {x.at}</b><del>{x.was}</del><ins><Ev s={x.now} go={go} /></ins><small>{x.why}</small></div>)}
+                {shown.report.removed.map((x, i) => <div key={'r' + i} className="rp"><b>삭제 · {x.at}</b><del>{x.was}</del><small>{x.why}</small></div>)}
+                {shown.report.added.map((x, i) => <div key={'a' + i} className="rp"><b>추가 · {x.at}</b><ins><Ev s={x.now} go={go} /></ins><small>{x.why}</small></div>)}
+                {!shown.report.fixed.length && !shown.report.removed.length && !shown.report.added.length && <p className="muted">고칠 곳이 없었어요.</p>}</details>}
               {upd && <div className="bs-upd">수정: {dateOf(upd)}</div>}
             </div>
             <div className="bs-foot"><button type="button" className="bs-del" onClick={remove} disabled={!!busy || (!text && !hasSum(sum))}>🗑 삭제</button>
@@ -233,13 +284,17 @@ export function BookSummary() {
           </>)}
         </section>
       </div>
-      {textPop !== null && <TextPopup title={book?.title ?? ''} text={textPop} pf={pf} onProof={(t) => proofread(book ?? { title: '', series: '', level: '' }, t)} onClose={() => setTextPop(null)} onSave={saveText} />}
+      {textPop !== null && <TextPopup title={book?.title ?? ''} text={textPop} focus={focus} pf={pf} onProof={(t) => proofread(book ?? { title: '', series: '', level: '' }, t)} onClose={() => { setTextPop(null); setFocus(null); }} onSave={saveText} />}
     </div>
   );
 }
 
-function TextPopup({ title, text, pf, onProof, onClose, onSave }: { title: string; text: string; pf: PF; onProof: (t: string) => Promise<{ canonical: PF['canonical']; fixes: Fix[] }>; onClose: () => void; onSave: (t: string, pf: PF) => void }) {
+function TextPopup({ title, text, focus, pf, onProof, onClose, onSave }: { title: string; text: string; focus: [number, number] | null; pf: PF; onProof: (t: string) => Promise<{ canonical: PF['canonical']; fixes: Fix[] }>; onClose: () => void; onSave: (t: string, pf: PF) => void }) {
   const [t, setT] = useState(text); const [p, setP] = useState<PF>(pf); const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const [showApplied, setShowApplied] = useState(false); const ta = useRef<HTMLTextAreaElement>(null);
+  /** 근거 [L12] 를 눌러 열면 그 줄(들)을 선택해서 보여 준다 — 줄 번호 = 비어 있지 않은 줄의 순서 */
+  useEffect(() => { if (!focus || !ta.current) return; const el = ta.current; const ls: [number, number][] = []; let o = 0; for (const ln of text.split('\n')) { if (ln.trim()) ls.push([o, o + ln.length]); o += ln.length + 1; }
+    const a = ls[Math.min(focus[0], ls.length) - 1], z = ls[Math.min(Math.max(focus[1], focus[0]), ls.length) - 1]; if (!a || !z) return;
+    el.focus(); el.setSelectionRange(a[0], z[1]); el.scrollTop = Math.max(0, (a[0] / Math.max(1, text.length)) * el.scrollHeight - el.clientHeight / 2); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const dirty = t !== text || JSON.stringify(p) !== JSON.stringify(pf);
   const close = () => { if (!dirty || window.confirm('저장하지 않은 변경이 있어요. 닫을까요?')) onClose(); };
   useEffect(() => { const h = (ev: KeyboardEvent) => { if (ev.key === 'Escape') close(); }; window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); });

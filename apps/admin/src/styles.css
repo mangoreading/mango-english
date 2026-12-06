@@ -363,3 +363,16 @@ h3 + .mx-sec { border-top:0; padding-top:6px; }
 .mf-page .bs-ctx { position:relative; margin:4px 0; padding:4px 150px 4px 8px; border-left:3px solid #f59e0b; background:#fff; font-size:12.5px; line-height:1.5; }
 .mf-page .bs-ctx .dim { color:var(--ink-3); } .mf-page .bs-ctx mark { background:#fde68a; padding:0 1px; border-radius:2px; }
 .mf-page .bs-ctx .bs-fb { position:absolute; right:6px; top:6px; }
+
+/* Book Summary: 근거 줄 번호·책 정보·검증 리포트 */
+.mf-page .bs-ev { border:0; background:#e6f4f1; color:#0f766e; font-size:11px; padding:0 4px; margin:0 1px; border-radius:3px; cursor:pointer; font-family:inherit; }
+.mf-page .bs-ev:hover { background:#0f766e; color:#fff; }
+.mf-page .bs-info { border:1px solid var(--line, #e5e7eb); background:#fafafa; padding:8px 10px; font-size:12.5px; line-height:1.7; }
+.mf-page .bs-info > div > span { display:inline-block; min-width:52px; color:var(--ink-3); }
+.mf-page .bs-info .note { color:#92400e; } .mf-page .bs-info .src { display:flex; flex-direction:column; margin-top:4px; }
+.mf-page .bs-info .src a { color:#0f766e; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.mf-page .bs-rep { margin-top:14px; border:1px solid var(--line, #e5e7eb); padding:6px 10px; font-size:12.5px; }
+.mf-page .bs-rep summary { cursor:pointer; font-weight:600; } .mf-page .bs-rep .v { margin:6px 0; color:var(--ink-2); }
+.mf-page .bs-rep .rp { margin:8px 0; padding-left:8px; border-left:3px solid #f59e0b; display:flex; flex-direction:column; gap:2px; }
+.mf-page .bs-rep del { color:#b42318; } .mf-page .bs-rep ins { color:#166534; text-decoration:none; } .mf-page .bs-rep small { color:var(--ink-3); }
+.mf-page .bs-right ol { margin:4px 0 4px 18px; padding:0; }
