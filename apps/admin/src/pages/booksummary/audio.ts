@@ -27,10 +27,13 @@ function wav(pcm: Float32Array): Blob {
   for (let i = 0; i < n; i++) b.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i])) * 0x7fff, true);
   return new Blob([b], { type: 'audio/wav' });
 }
+/** 이번 변환에 쓰인 모델(화면에 알려 주기 위해) */
+export const usedModels = new Set<string>(); export const fallbackNotes: string[] = [];
 async function sttOnce(piece: Blob, hint: string): Promise<string> {
   const { data, error } = await supabase.functions.invoke('transcribe', { body: piece, headers: { 'Content-Type': 'audio/wav', 'x-hint': encodeURIComponent(hint) } });
   if (error) { let msg = (error as Error).message; try { const j = await (error as unknown as { context: Response }).context.json(); msg = j.error ?? msg; } catch { /* 그대로 */ } throw new Error(msg); }
-  return String((data as { text?: string } | null)?.text ?? '').trim();
+  const d = data as { text?: string; model?: string; fellBack?: boolean; why?: string } | null; if (d?.model) usedModels.add(d.model); if (d?.fellBack && d.why && fallbackNotes.length < 3) fallbackNotes.push(d.why);
+  return String(d?.text ?? '').trim();
 }
 
 export async function audioToText(file: File, onProgress: (done: number, total: number) => void, hint = ''): Promise<string> {

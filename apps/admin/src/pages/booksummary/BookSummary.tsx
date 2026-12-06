@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import '../../mf/mf-pages.css';
 import { supabase } from '../../shared/supabase';
-import { audioToText } from './audio';
+import { audioToText, usedModels, fallbackNotes } from './audio';
 
 /** 상품·컨텐츠 > Book Summary — 도서 음원을 올리면 ① 책 원문(Text)을 만들어 저장하고 ② 요약 정보(Overview·Characters·Plot·Key events·Setting·Themes·Memorable details)를 만든다.
  *  학습 컨텐츠(Book/컨텐츠)를 뽑기 전에 원문과 요약을 먼저 확보해 두는 사전 작업이다. 저장: Supabase(book_summaries). */
@@ -131,14 +131,14 @@ export function BookSummary() {
     if (offline) { setMsg({ t: 'err', s: '서버에 연결된 상태에서만 만들 수 있어요.' }); return; }
     const code = book.code;
     try {
-      const parts: string[] = [];
+      const parts: string[] = []; usedModels.clear(); fallbackNotes.length = 0;
       for (const [fi, file] of files.entries()) { setBusy(`음원 ${fi + 1}/${files.length} 읽는 중…`); parts.push(await audioToText(file, (d, n) => setBusy(`음원 ${fi + 1}/${files.length}을 글자로 바꾸는 중… ${d}/${n}`), `${book.title}. ${book.series}`)); }
       const t = sentences(parts.filter(Boolean).join('\n\n')); const names = files.map((x) => x.name).join(', ');
       if (t.length < 30) throw new Error('음원에서 글자를 거의 찾지 못했어요. 영어 음원이 맞는지 확인해 주세요.');
-      let tt = t; let npf = emptyPF(); let note = '';
+      let tt = t; let npf = emptyPF(); let note = ` 변환 모델: ${[...usedModels].join(', ') || '-'}${fallbackNotes.length ? ' (새 모델 실패로 기존 모델 사용: ' + fallbackNotes[0] + ')' : ''}.`;
       setBusy('웹 검색으로 이름·철자를 확인하는 중…');
-      try { const r = await proofread(book, t); const a = applyProof(t, r.fixes); tt = a.text; npf = { applied: a.applied, pending: a.pending, canonical: r.canonical }; note = ` 이름·철자 ${a.applied.length}건을 자동 교정했고, 확인이 필요한 ${a.pending.length}건은 Book Text 보기에서 볼 수 있어요.`; }
-      catch (e) { note = ` (웹 검색 교정은 건너뛰었어요: ${(e as Error).message})`; }
+      try { const r = await proofread(book, t); const a = applyProof(t, r.fixes); tt = a.text; npf = { applied: a.applied, pending: a.pending, canonical: r.canonical }; note += ` 이름·철자 ${a.applied.length}건을 자동 교정했고, 확인이 필요한 ${a.pending.length}건은 Book Text 보기에서 볼 수 있어요.`; }
+      catch (e) { note += ` (웹 검색 교정은 건너뛰었어요: ${(e as Error).message})`; }
       setText(tt); setAudio(names); setFiles([]); setPf(npf); if (!(await persist(code, { text: tt, sum, conf, audio: names, pf: npf }))) return;
       const r = await makeSummary(book, tt);
       setSum(r.sum); setConf(r.conf); if (await persist(code, { text: tt, sum: r.sum, conf: r.conf, audio: names, pf: npf })) setMsg({ t: 'ok', s: 'Book Text와 요약을 만들어 저장했어요.' + note + r.note });
