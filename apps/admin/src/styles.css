@@ -350,3 +350,11 @@ h3 + .mx-sec { border-top:0; padding-top:6px; }
 .mf-page .bs-ptext { box-sizing:border-box; width:calc(100% - 36px); flex:1; min-height:0; margin:14px 18px 8px; border:1px solid var(--line); border-radius:4px; padding:12px 14px; line-height:1.7; font-size:15px; resize:none; }
 .mf-page .bs-pf { display:flex; justify-content:space-between; align-items:center; padding:8px 18px 14px; flex:none; }
 @media (max-width:1100px) { .mf-page .bs-split { grid-template-columns:1fr; height:auto; } }
+.mf-page .bs-proof { flex:none; max-height:220px; overflow-y:auto; margin:0 18px 6px; padding:8px 12px; border:1px solid var(--line); border-radius:6px; background:#f9fafc; font-size:13px; }
+.mf-page .bs-canon { color:var(--ink-2); margin-bottom:6px; } .mf-page .bs-perr { color:#b42318; margin-bottom:6px; }
+.mf-page .bs-link { background:none; border:0; padding:2px 0; color:var(--teal); font-weight:600; }
+.mf-page .bs-ptitle { display:block; margin:4px 0; }
+.mf-page .bs-fix { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:5px 0; border-top:1px solid var(--line); }
+.mf-page .bs-fix.done { opacity:.75; } .mf-page .bs-fix small { display:block; color:var(--ink-3); }
+.mf-page .bs-fix code { background:#eef1f6; border-radius:3px; padding:1px 5px; }
+.mf-page .bs-fb { display:flex; gap:6px; flex:none; } .mf-page .bs-fb button { background:#fff; border:1px solid var(--line-2); border-radius:3px; padding:3px 10px; font-size:12px; }

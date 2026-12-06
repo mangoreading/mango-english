@@ -11,6 +11,26 @@ interface Sum { overview: string; characters: Char[]; plot: { beginning: string;
 type Conf = '' | 'HIGH' | 'MEDIUM' | 'LOW';
 interface BookRow { code: string; title: string; series: string; level: string; lexile: number | null }
 interface Meta { confidence: Conf; audio_name: string; has_text: boolean; has_sum: boolean; updated_at: string }
+/** 원문 교정(웹 검색 교차 검증) */
+interface Fix { find: string; replace: string; type: 'name' | 'spelling' | 'word'; certainty: 'sure' | 'check'; reason: string; source: string }
+interface PF { applied: Fix[]; pending: Fix[]; canonical?: { title?: string; author?: string; characters?: string[] } }
+const emptyPF = (): PF => ({ applied: [], pending: [] });
+const fixPF = (x: Partial<PF> | undefined): PF => ({ applied: x?.applied ?? [], pending: x?.pending ?? [], canonical: x?.canonical });
+const replaceAll = (t: string, a: string, b: string) => t.split(a).join(b);
+/** 확실한 이름·철자 교정은 바로 적용하고, 나머지는 사람이 확인할 목록으로 둔다 */
+function applyProof(text: string, fixes: Fix[]): { text: string; applied: Fix[]; pending: Fix[] } {
+  let t = text; const applied: Fix[] = [], pending: Fix[] = [];
+  for (const f of [...fixes].sort((a, b) => b.find.length - a.find.length)) { // 긴 것부터 바꿔서 짧은 것이 긴 것의 일부를 망치지 않게 한다
+    if (!t.includes(f.find)) continue;
+    if (f.certainty === 'sure' && f.type !== 'word') { t = replaceAll(t, f.find, f.replace); applied.push(f); } else pending.push(f);
+  }
+  return { text: t, applied, pending };
+}
+async function proofread(b: { title: string; series: string; level: string }, text: string): Promise<{ canonical: PF['canonical']; fixes: Fix[] }> {
+  const { data, error } = await supabase.functions.invoke('book-proofread', { body: { title: b.title, series: b.series, level: b.level, text } });
+  if (error) throw new Error(await fnError(error));
+  const d = data as { canonical?: PF['canonical']; fixes?: Fix[] }; return { canonical: d.canonical, fixes: d.fixes ?? [] };
+}
 const emptySum = (): Sum => ({ overview: '', characters: [], plot: { beginning: '', middle: '', end: '' }, events: [], settings: [], themes: [], details: [] });
 const hasSum = (s: Partial<Sum> | undefined) => !!s && !!(s.overview || s.characters?.length || s.plot?.beginning || s.events?.length);
 const fix = (s: Partial<Sum> | undefined): Sum => ({ ...emptySum(), ...(s ?? {}), plot: { ...emptySum().plot, ...(s?.plot ?? {}) }, characters: s?.characters ?? [], settings: s?.settings ?? [], events: s?.events ?? [], themes: s?.themes ?? [], details: s?.details ?? [] });
@@ -34,6 +54,7 @@ export function BookSummary() {
   const [sel, setSel] = useState<string>('');
   const [text, setText] = useState(''); const [sum, setSum] = useState<Sum>(emptySum()); const [conf, setConf] = useState<Conf>(''); const [audio, setAudio] = useState(''); const [upd, setUpd] = useState('');
   const [edit, setEdit] = useState<Sum | null>(null); const [editConf, setEditConf] = useState<Conf>('');
+  const [pf, setPf] = useState<PF>(emptyPF());
   const [textPop, setTextPop] = useState<string | null>(null);
   const [files, setFiles] = useState<File[]>([]); // 올려 둔(아직 분석 전) 음원 파일
   const [busy, setBusy] = useState(''); const [msg, setMsg] = useState<{ t: 'ok' | 'err'; s: string } | null>(null);
@@ -58,18 +79,18 @@ export function BookSummary() {
   useEffect(() => { if (!msg) return; const t = setTimeout(() => setMsg(null), 6000); return () => clearTimeout(t); }, [msg]);
 
   async function open(code: string) {
-    setSel(code); setEdit(null); setFiles([]); setText(''); setSum(emptySum()); setConf(''); setAudio(''); setUpd('');
+    setSel(code); setEdit(null); setFiles([]); setText(''); setSum(emptySum()); setConf(''); setAudio(''); setUpd(''); setPf(emptyPF());
     if (offline) return;
     const { data } = await supabase.from('book_summaries').select('*').eq('code', code).maybeSingle();
-    if (data) { setText(data.book_text ?? ''); setSum(fix(data.summary)); setConf(data.confidence ?? ''); setAudio(data.audio_name ?? ''); setUpd(data.updated_at ?? ''); }
+    if (data) { setText(data.book_text ?? ''); setSum(fix(data.summary)); setConf(data.confidence ?? ''); setAudio(data.audio_name ?? ''); setUpd(data.updated_at ?? ''); setPf(fixPF(data.proofread)); }
   }
   const book = books.find((b) => b.code === sel);
 
   /** 현재 화면의 값을 서버에 저장하고 목록 표시도 맞춘다 */
-  async function persist(code: string, v: { text: string; sum: Sum; conf: Conf; audio: string }): Promise<boolean> {
+  async function persist(code: string, v: { text: string; sum: Sum; conf: Conf; audio: string; pf?: PF }): Promise<boolean> {
     const now = new Date().toISOString();
     if (!offline) {
-      const { error } = await supabase.from('book_summaries').upsert({ code, confidence: v.conf, audio_name: v.audio, book_text: v.text, summary: v.sum, updated_at: now }, { onConflict: 'code' });
+      const { error } = await supabase.from('book_summaries').upsert({ code, confidence: v.conf, audio_name: v.audio, book_text: v.text, summary: v.sum, proofread: v.pf ?? pf, updated_at: now }, { onConflict: 'code' });
       if (error) { setMsg({ t: 'err', s: '저장하지 못했어요: ' + error.message }); return false; }
     }
     setMeta((m) => ({ ...m, [code]: { confidence: v.conf, audio_name: v.audio, has_text: !!v.text, has_sum: hasSum(v.sum), updated_at: now } })); setUpd(now); return true;
@@ -91,12 +112,16 @@ export function BookSummary() {
     const code = book.code;
     try {
       const parts: string[] = [];
-      for (const [fi, file] of files.entries()) { setBusy(`음원 ${fi + 1}/${files.length} 읽는 중…`); parts.push(await audioToText(file, (d, n) => setBusy(`음원 ${fi + 1}/${files.length}을 글자로 바꾸는 중… ${d}/${n}`))); }
+      for (const [fi, file] of files.entries()) { setBusy(`음원 ${fi + 1}/${files.length} 읽는 중…`); parts.push(await audioToText(file, (d, n) => setBusy(`음원 ${fi + 1}/${files.length}을 글자로 바꾸는 중… ${d}/${n}`), `${book.title}. ${book.series}`)); }
       const t = sentences(parts.filter(Boolean).join('\n\n')); const names = files.map((x) => x.name).join(', ');
       if (t.length < 30) throw new Error('음원에서 글자를 거의 찾지 못했어요. 영어 음원이 맞는지 확인해 주세요.');
-      setText(t); setAudio(names); setFiles([]); if (!(await persist(code, { text: t, sum, conf, audio: names }))) return;
-      setBusy('요약 정보를 만드는 중…'); const r = await makeSummary(book, t);
-      setSum(r.sum); setConf(r.conf); if (await persist(code, { text: t, sum: r.sum, conf: r.conf, audio: names })) setMsg({ t: 'ok', s: 'Book Text와 요약을 만들어 저장했어요.' });
+      let tt = t; let npf = emptyPF(); let note = '';
+      setBusy('웹 검색으로 이름·철자를 확인하는 중…');
+      try { const r = await proofread(book, t); const a = applyProof(t, r.fixes); tt = a.text; npf = { applied: a.applied, pending: a.pending, canonical: r.canonical }; note = ` 이름·철자 ${a.applied.length}건을 자동 교정했고, 확인이 필요한 ${a.pending.length}건은 Book Text 보기에서 볼 수 있어요.`; }
+      catch (e) { note = ` (웹 검색 교정은 건너뛰었어요: ${(e as Error).message})`; }
+      setText(tt); setAudio(names); setFiles([]); setPf(npf); if (!(await persist(code, { text: tt, sum, conf, audio: names, pf: npf }))) return;
+      setBusy('요약 정보를 만드는 중…'); const r = await makeSummary(book, tt);
+      setSum(r.sum); setConf(r.conf); if (await persist(code, { text: tt, sum: r.sum, conf: r.conf, audio: names, pf: npf })) setMsg({ t: 'ok', s: 'Book Text와 요약을 만들어 저장했어요.' + note });
     } catch (e) { setMsg({ t: 'err', s: (e as Error).message }); } finally { setBusy(''); }
   }
   async function regen() {
@@ -111,7 +136,7 @@ export function BookSummary() {
     setMeta((m) => { const n = { ...m }; delete n[book.code]; return n; }); setText(''); setSum(emptySum()); setConf(''); setAudio(''); setUpd(''); setEdit(null); setMsg({ t: 'ok', s: '지웠어요.' });
   }
   async function saveEdit() { if (!book || !edit) return; if (await persist(book.code, { text, sum: edit, conf: editConf, audio })) { setSum(edit); setConf(editConf); setEdit(null); setMsg({ t: 'ok', s: '저장했어요.' }); } }
-  async function saveText(t: string) { if (!book) return; if (await persist(book.code, { text: t, sum, conf, audio })) { setText(t); setTextPop(null); setMsg({ t: 'ok', s: 'Book Text를 저장했어요.' }); } }
+  async function saveText(t: string, np: PF) { if (!book) return; if (await persist(book.code, { text: t, sum, conf, audio, pf: np })) { setText(t); setPf(np); setTextPop(null); setMsg({ t: 'ok', s: 'Book Text를 저장했어요.' }); } }
 
   /** 전체 AI 생성: Book Text는 있는데 요약이 없는 책의 요약을 차례로 만든다 */
   async function genAll() {
@@ -160,12 +185,12 @@ export function BookSummary() {
           <div className="listhead"><div className="cnt">총 <b>{list.length}</b>건 검색되었습니다.</div>
             <div style={{ display: 'flex', gap: 8 }}><button type="button" className="bs-ai" disabled={!!busy} onClick={genAll}>✦ 전체 AI 생성</button>
               <label className="btn-new acad-new" style={{ cursor: 'pointer' }}>⭱ Import<input type="file" accept=".json,application/json" hidden onChange={(ev) => { importFile(ev.target.files?.[0]); ev.target.value = ''; }} /></label></div></div>
-          <div className="tablebox"><table className="bs-t"><thead><tr><th>No.</th><th>Code</th><th>Title</th><th>Level</th><th>Lexile</th><th>Text</th><th>Summary</th></tr></thead><tbody>
+          <div className="tablebox"><table className="bs-t"><thead><tr><th>No.</th><th>Code</th><th>Title</th><th>Level</th><th>Lexile</th><th>Text</th><th>Summary</th><th>Confidence</th></tr></thead><tbody>
             {rows.length ? rows.map((b, i) => { const m = meta[b.code]; return (
               <tr key={b.code} className={b.code === sel ? 'sel' : ''} onClick={() => open(b.code)}>
                 <td>{(cur - 1) * size + i + 1}</td><td>{b.code}</td><td className="l">{b.title}</td><td>{b.level}</td><td>{b.lexile ?? '-'}</td>
-                <td><span className={m?.has_text ? 'bc-dot on' : 'bc-dot'}>{m?.has_text ? '●' : '○'}</span></td><td><span className={m?.has_sum ? 'bc-dot on' : 'bc-dot'}>{m?.has_sum ? '●' : '○'}</span></td></tr>); })
-              : <tr className="empty"><td colSpan={7}>검색 결과가 없습니다.</td></tr>}</tbody></table></div>
+                <td><span className={m?.has_text ? 'bc-dot on' : 'bc-dot'}>{m?.has_text ? '●' : '○'}</span></td><td><span className={m?.has_sum ? 'bc-dot on' : 'bc-dot'}>{m?.has_sum ? '●' : '○'}</span></td><td>{m?.confidence ? <span className={`bs-conf ${m.confidence}`}>{m.confidence}</span> : <span className="muted">-</span>}</td></tr>); })
+              : <tr className="empty"><td colSpan={8}>검색 결과가 없습니다.</td></tr>}</tbody></table></div>
           <div className="bs-pager"><select value={size} onChange={(ev) => { setSize(+ev.target.value); setPage(1); }}>{[20, 50, 100].map((n) => <option key={n} value={n}>{n}개씩 보기</option>)}</select>
             <div className="pg"><button type="button" disabled={cur <= 1} onClick={() => setPage(cur - 1)}>‹</button><span>{cur} / {pages}</span><button type="button" disabled={cur >= pages} onClick={() => setPage(cur + 1)}>›</button></div></div>
         </section>
@@ -208,22 +233,40 @@ export function BookSummary() {
           </>)}
         </section>
       </div>
-      {textPop !== null && <TextPopup title={book?.title ?? ''} text={textPop} onClose={() => setTextPop(null)} onSave={saveText} />}
+      {textPop !== null && <TextPopup title={book?.title ?? ''} text={textPop} pf={pf} onProof={(t) => proofread(book ?? { title: '', series: '', level: '' }, t)} onClose={() => setTextPop(null)} onSave={saveText} />}
     </div>
   );
 }
 
-function TextPopup({ title, text, onClose, onSave }: { title: string; text: string; onClose: () => void; onSave: (t: string) => void }) {
-  const [t, setT] = useState(text); const dirty = t !== text;
+function TextPopup({ title, text, pf, onProof, onClose, onSave }: { title: string; text: string; pf: PF; onProof: (t: string) => Promise<{ canonical: PF['canonical']; fixes: Fix[] }>; onClose: () => void; onSave: (t: string, pf: PF) => void }) {
+  const [t, setT] = useState(text); const [p, setP] = useState<PF>(pf); const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const [showApplied, setShowApplied] = useState(false);
+  const dirty = t !== text || JSON.stringify(p) !== JSON.stringify(pf);
   const close = () => { if (!dirty || window.confirm('저장하지 않은 변경이 있어요. 닫을까요?')) onClose(); };
   useEffect(() => { const h = (ev: KeyboardEvent) => { if (ev.key === 'Escape') close(); }; window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); });
+  async function check() {
+    setBusy(true); setErr('');
+    try { const r = await onProof(t); const a = applyProof(t, r.fixes); setT(a.text); setP({ applied: [...p.applied, ...a.applied], pending: a.pending, canonical: r.canonical }); if (!a.applied.length && !a.pending.length) setErr('고칠 곳을 찾지 못했어요.'); }
+    catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  }
+  const apply = (f: Fix) => { setT(replaceAll(t, f.find, f.replace)); setP({ ...p, applied: [...p.applied, f], pending: p.pending.filter((x) => x !== f) }); };
+  const skip = (f: Fix) => setP({ ...p, pending: p.pending.filter((x) => x !== f) });
+  const cn = p.canonical;
   return (
     <div className="bs-pop" role="dialog" aria-modal="true">
       <div className="bs-pbox">
         <div className="bs-ph"><b>Book Text</b><span>{title}</span><button type="button" aria-label="닫기" onClick={close}>✕</button></div>
         <textarea className="bs-ptext" value={t} onChange={(ev) => setT(ev.target.value)} spellCheck={false} />
+        {(cn?.title || p.applied.length > 0 || p.pending.length > 0 || err) && <div className="bs-proof">
+          {cn?.title && <div className="bs-canon">웹에서 확인한 정보: <b>{cn.title}</b>{cn.author ? ` · ${cn.author}` : ''}{cn.characters?.length ? ` · 인물: ${cn.characters.join(', ')}` : ''}</div>}
+          {err && <div className="bs-perr">{err}</div>}
+          {p.applied.length > 0 && <div><button type="button" className="bs-link" onClick={() => setShowApplied(!showApplied)}>{showApplied ? '▾' : '▸'} 자동으로 고친 곳 {p.applied.length}건</button>
+            {showApplied && p.applied.map((f, i) => <div className="bs-fix done" key={i}><code>{f.find}</code> → <code>{f.replace}</code><small>{f.reason}{f.source ? ` · ${f.source}` : ''}</small></div>)}</div>}
+          {p.pending.length > 0 && <div><b className="bs-ptitle">확인이 필요한 곳 {p.pending.length}건</b>
+            {p.pending.map((f, i) => <div className="bs-fix" key={i}><span><code>{f.find}</code> → <code>{f.replace}</code><small>{f.reason}{f.source ? ` · ${f.source}` : ''}</small></span>
+              <span className="bs-fb"><button type="button" onClick={() => apply(f)}>적용</button><button type="button" onClick={() => skip(f)}>무시</button></span></div>)}</div>}
+        </div>}
         <div className="bs-pf"><span className="hint">{t.trim() ? t.trim().split(/\s+/).length : 0} words — 음원에서 변환한 글이에요. 틀린 곳은 고쳐서 저장할 수 있어요.</span>
-          <div style={{ display: 'flex', gap: 8 }}><button type="button" className="bs-btn" onClick={close}>닫기</button><button type="button" className="bs-btn teal" disabled={!dirty} onClick={() => onSave(t)}>저장</button></div></div>
+          <div style={{ display: 'flex', gap: 8 }}><button type="button" className="bs-btn" disabled={busy} onClick={check}>{busy ? '검사 중…' : '🔎 교정 검사'}</button><button type="button" className="bs-btn" onClick={close}>닫기</button><button type="button" className="bs-btn teal" disabled={!dirty} onClick={() => onSave(t, p)}>저장</button></div></div>
       </div>
     </div>
   );

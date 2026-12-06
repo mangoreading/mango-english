@@ -4,7 +4,7 @@ import { createClient } from 'jsr:@supabase/supabase-js@2';
 
 const MODEL = Deno.env.get('OPENAI_TRANSCRIBE_MODEL') ?? 'whisper-1';
 const MAX_BYTES = 24_000_000; // OpenAI 파일 상한 25MB 보다 작게
-const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
+const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-hint', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
 
 Deno.serve(async (req) => {
@@ -25,6 +25,8 @@ Deno.serve(async (req) => {
     if (audio.length > MAX_BYTES) return json({ error: '음원 조각이 너무 커요' }, 400);
     const fd = new FormData();
     fd.append('file', new Blob([audio], { type: 'audio/wav' }), 'part.wav'); fd.append('model', MODEL); fd.append('language', 'en'); fd.append('response_format', 'text');
+    let hint = ''; try { hint = decodeURIComponent(req.headers.get('x-hint') ?? '').slice(0, 400).trim(); } catch { /* 무시 */ }
+    if (hint) fd.append('prompt', hint); // 책 제목·저자·인물 이름을 알려 주면 고유명사를 더 정확히 받아 적는다
     const r = await fetch('https://api.openai.com/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: 'Bearer ' + key }, body: fd });
     if (!r.ok) return json({ error: 'OpenAI 오류 ' + r.status + ' ' + (await r.text()).slice(0, 200) }, 502);
     return json({ text: (await r.text()).trim() });

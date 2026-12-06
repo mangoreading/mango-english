@@ -27,18 +27,18 @@ function wav(pcm: Float32Array): Blob {
   for (let i = 0; i < n; i++) b.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i])) * 0x7fff, true);
   return new Blob([b], { type: 'audio/wav' });
 }
-async function sttOnce(piece: Blob): Promise<string> {
-  const { data, error } = await supabase.functions.invoke('transcribe', { body: piece, headers: { 'Content-Type': 'audio/wav' } });
+async function sttOnce(piece: Blob, hint: string): Promise<string> {
+  const { data, error } = await supabase.functions.invoke('transcribe', { body: piece, headers: { 'Content-Type': 'audio/wav', 'x-hint': encodeURIComponent(hint) } });
   if (error) { let msg = (error as Error).message; try { const j = await (error as unknown as { context: Response }).context.json(); msg = j.error ?? msg; } catch { /* 그대로 */ } throw new Error(msg); }
   return String((data as { text?: string } | null)?.text ?? '').trim();
 }
 
-export async function audioToText(file: File, onProgress: (done: number, total: number) => void): Promise<string> {
+export async function audioToText(file: File, onProgress: (done: number, total: number) => void, hint = ''): Promise<string> {
   const pcm = await decode(file); const marks = [0, ...cuts(pcm), pcm.length]; const out: string[] = [];
   onProgress(0, marks.length - 1);
   for (let i = 0; i < marks.length - 1; i++) {
     const piece = wav(pcm.subarray(marks[i], marks[i + 1]));
-    let t = ''; try { t = await sttOnce(piece); } catch { t = await sttOnce(piece); } // 일시 오류면 한 번 더
+    let t = ''; try { t = await sttOnce(piece, hint); } catch { t = await sttOnce(piece, hint); } // 일시 오류면 한 번 더
     if (t) out.push(t); onProgress(i + 1, marks.length - 1);
   }
   return out.join(' ');
