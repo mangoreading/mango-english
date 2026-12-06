@@ -44,7 +44,7 @@ async function uploadMedia(code: string, kind: 'video' | 'audio', f: File): Prom
   const ext = (f.name.split('.').pop() ?? 'bin').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 5) || 'bin';
   const base = f.name.replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9_-]+/g, '_').slice(0, 40) || kind;
   const path = `${code.trim().replace(/[^A-Za-z0-9_-]+/g, '_')}/${kind}-${Date.now()}-${base}.${ext}`;
-  const { error } = await supabase.storage.from('book-media').upload(path, f, { upsert: true, contentType: f.type || undefined });
+  const { error } = await supabase.storage.from('book-media').upload(path, f, { upsert: false, contentType: f.type || undefined });
   if (error) throw new Error(error.message);
   return supabase.storage.from('book-media').getPublicUrl(path).data.publicUrl;
 }
