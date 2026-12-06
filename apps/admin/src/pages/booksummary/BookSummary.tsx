@@ -173,6 +173,7 @@ export function BookSummary() {
   async function regen() {
     if (!book || !text) return setMsg({ t: 'err', s: '먼저 음원을 올려 Book Text를 만들어 주세요.' });
     if (!window.confirm('Book Text를 바탕으로 요약을 다시 만들까요? 지금 요약은 바뀌어요.')) return;
+    setBusy('요약을 다시 만드는 중…');
     try {
       const tr = trimRepeat(text); const tx = tr.cut ? tr.text : text; const np0: PF = tr.cut ? { ...pf, cleanup: tr.cut } : pf; // 같은 낭독이 두 번 들어 있으면 뒤쪽 반복을 먼저 뺀다
       const r = await makeSummary(book, tx); const np = mergePending(np0, r.fixes, tx); setSum(r.sum); setConf(r.conf); setPf(np); if (tr.cut) setText(tx);
@@ -260,6 +261,7 @@ export function BookSummary() {
         <section className="bs-right">
           {!book ? <div className="bs-none">왼쪽 목록에서 책을 선택해 주세요.</div> : (<>
             <div className="bs-rh">Content Summary</div>
+            {busy && <div className="bs-busy" role="status" aria-live="polite"><i className="bs-spin" /><span>{busy}</span><small>끝날 때까지 화면을 닫지 마세요</small><div className="bs-bar"><b /></div></div>}
             <div className="bs-body">
               <div className="bs-title"><b>{book.title}</b><span>{book.series || '-'} · {book.level}{book.lexile ? ` · Lexile ${book.lexile}` : ''}</span></div>
               <div className="bs-textbar">
@@ -317,7 +319,7 @@ export function BookSummary() {
             </div>
             <div className="bs-foot"><button type="button" className="bs-del" onClick={remove} disabled={!!busy || (!text && !hasSum(sum))}>🗑 삭제</button>
               <div style={{ display: 'flex', gap: 8 }}>{e ? <><button type="button" className="bs-btn" onClick={() => setEdit(null)}>취소</button><button type="button" className="bs-btn teal" onClick={saveEdit}>저장</button></>
-                : <><button type="button" className="bs-btn" disabled={!!busy || !text} onClick={regen}>↻ 재생성</button><button type="button" className="bs-btn teal" disabled={!!busy} onClick={() => { setEdit(structuredClone(sum)); setEditConf(conf); }}>✎ 편집</button></>}</div></div>
+                : <><button type="button" className="bs-btn" disabled={!!busy || !text} onClick={regen}>{busy ? '⏳ 진행 중…' : '↻ 재생성'}</button><button type="button" className="bs-btn teal" disabled={!!busy} onClick={() => { setEdit(structuredClone(sum)); setEditConf(conf); }}>✎ 편집</button></>}</div></div>
           </>)}
         </section>
       </div>
