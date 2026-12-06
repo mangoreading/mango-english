@@ -88,7 +88,9 @@ export function BookContents() {
   const [db, setDb] = useState<DB>({ books: [], series: []});
   const [remote, setRemote] = useState<'loading' | 'ok' | 'off'>('loading'); // ok = Supabase 사용, off = 서버를 못 읽어 브라우저 예시 데이터
   const reload = async () => { const bs = await fetchAll(); if (bs) { setDb({ books: bs, series: [...new Set(bs.map((b) => b.series).filter(Boolean))].sort() }); setRemote('ok'); } else { setDb(load()); setRemote('off'); } };
-  useEffect(() => { reload(); }, []);
+  const [role, setRole] = useState<string>('');
+  const [msg, setMsg] = useState<{ t: 'ok' | 'err'; s: string } | null>(null); // 가져오기 결과는 사라지지 않게 화면에 둔다
+  useEffect(() => { reload(); supabase.auth.getUser().then(async ({ data }) => { const id = data.user?.id; if (!id) return setRole('로그인 정보 없음'); const r = await supabase.from('profiles').select('role').eq('id', id).maybeSingle(); setRole(r.data?.role ?? '없음'); }); }, []);
   const [f, setF] = useState({ level: '', series: '', genre: '', empty: false, use: '', q: '' });
   const [ap, setAp] = useState(f);
   const [page, setPage] = useState(1); const [size, setSize] = useState(20);
@@ -110,10 +112,10 @@ export function BookContents() {
       if (!window.confirm(`${arr.length}권을 가져올까요? 이미 있는 Book Code는 제목·시리즈·AR·Lexile 등 목록 정보만 갱신하고, 등록된 컨텐츠는 그대로 둬요.`)) return;
       for (let i = 0; i < arr.length; i += 200) { // 컨텐츠 열(content, theme 등)은 보내지 않아서 기존 값이 유지된다
         const { error } = await supabase.from('catalog_books').upsert(arr.slice(i, i + 200).map((o) => ({ code: o.code, level: o.level, title: o.title, series: o.series, week: o.week, book_no: o.book_no, ar: o.ar, lexile: o.lexile, pages: o.pages, note: o.note, updated_at: new Date().toISOString() })), { onConflict: 'code' });
-        if (error) { setToast(`가져오기 실패: ${error.message}`); return; }
+        if (error) { setMsg({ t: 'err', s: `가져오기 실패: ${error.message}` }); return; }
       }
-      await reload(); setToast(`${arr.length}권을 가져왔어요.`);
-    } catch (e) { setToast('파일을 읽지 못했어요: ' + (e as Error).message); }
+      const bs = await fetchAll(); await reload(); setMsg(bs && bs.length ? { t: 'ok', s: `${arr.length}권을 가져왔고, 서버에서 ${bs.length}권을 읽었어요.` } : { t: 'err', s: `${arr.length}권을 보냈지만 서버에서 읽히는 책이 0권이에요. 현재 계정 권한(role): ${role || '확인 중'} — hq_admin 또는 hq_editor 여야 해요.` });
+    } catch (e) { setMsg({ t: 'err', s: '파일을 읽지 못했어요: ' + (e as Error).message }); }
   }
   const pages = Math.max(1, Math.ceil(list.length / size)); const cur = Math.min(page, pages); const rows = list.slice((cur - 1) * size, cur * size);
 
@@ -131,6 +133,8 @@ export function BookContents() {
         </div>
       </form></div>
       <div className="wrap" style={{ paddingBlock: 14 }}>
+        {msg && <div style={{ marginBottom: 10, padding: '10px 14px', borderRadius: 6, background: msg.t === 'ok' ? '#e8f5e9' : '#fdecea', color: msg.t === 'ok' ? '#1b5e20' : '#b71c1c' }}>{msg.s}</div>}
+        {remote === 'ok' && !db.books.length && !msg && <div style={{ marginBottom: 10, padding: '10px 14px', borderRadius: 6, background: '#fff8e1', color: '#6d4c00' }}>서버(catalog_books)에서 읽은 Book이 0권이에요. 목록이 올라오지 않았다면 "엑셀 목록 가져오기"를 눌러 주세요. 현재 계정 권한(role): {role || '확인 중'} (hq_admin / hq_editor 여야 보여요)</div>}
         <div className="listhead"><div className="cnt">총 <b>{list.length}</b>건 검색되었습니다.</div>
           <div style={{ display: 'flex', gap: 8 }}><label className="btn-new" style={{ cursor: 'pointer' }}>엑셀 목록 가져오기<input type="file" accept=".json,application/json" hidden onChange={(e) => { importList(e.target.files?.[0]); e.target.value = ''; }} /></label><button type="button" className="btn-new" onClick={() => setToast('레벨 전체 재생성은 연동 준비 중이에요.')}>레벨 전체 재생성</button><button type="button" className="btn-new acad-new" onClick={() => setPop('')}>＋ New</button></div></div>
         <div className="tablebox"><table className="bc-t"><thead>
