@@ -80,16 +80,19 @@ export function BookSummary() {
   }
 
   /** 음원 올리기 → 책 원문(Text) 저장 → 요약 만들기·저장 */
-  async function onAudio(file?: File) {
-    if (!file || !book) return;
+  async function onAudio(picked?: FileList | null) {
+    if (!picked?.length || !book) return;
+    const files = [...picked].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })); // 파일 이름 순서(1, 2, … 10)대로 이어 붙인다
     if (offline) { setMsg({ t: 'err', s: '서버에 연결된 상태에서만 만들 수 있어요.' }); return; }
     const code = book.code;
     try {
-      setBusy('음원을 읽는 중…'); const t = await audioToText(file, (d, n) => setBusy(`음원을 글자로 바꾸는 중… ${d}/${n}`));
+      const parts: string[] = [];
+      for (const [fi, file] of files.entries()) { setBusy(`음원 ${fi + 1}/${files.length} 읽는 중…`); parts.push(await audioToText(file, (d, n) => setBusy(`음원 ${fi + 1}/${files.length}을 글자로 바꾸는 중… ${d}/${n}`))); }
+      const t = parts.filter(Boolean).join('\n\n'); const names = files.map((x) => x.name).join(', ');
       if (t.length < 30) throw new Error('음원에서 글자를 거의 찾지 못했어요. 영어 음원이 맞는지 확인해 주세요.');
-      setText(t); setAudio(file.name); if (!(await persist(code, { text: t, sum, conf, audio: file.name }))) return;
+      setText(t); setAudio(names); if (!(await persist(code, { text: t, sum, conf, audio: names }))) return;
       setBusy('요약 정보를 만드는 중…'); const r = await makeSummary(book, t);
-      setSum(r.sum); setConf(r.conf); if (await persist(code, { text: t, sum: r.sum, conf: r.conf, audio: file.name })) setMsg({ t: 'ok', s: 'Book Text와 요약을 만들어 저장했어요.' });
+      setSum(r.sum); setConf(r.conf); if (await persist(code, { text: t, sum: r.sum, conf: r.conf, audio: names })) setMsg({ t: 'ok', s: 'Book Text와 요약을 만들어 저장했어요.' });
     } catch (e) { setMsg({ t: 'err', s: (e as Error).message }); } finally { setBusy(''); }
   }
   async function regen() {
@@ -168,9 +171,9 @@ export function BookSummary() {
             <div className="bs-body">
               <div className="bs-title"><b>{book.title}</b><span>{book.series || '-'} · {book.level}{book.lexile ? ` · Lexile ${book.lexile}` : ''}</span></div>
               <div className="bs-textbar">
-                <label className={`bs-btn teal ${busy ? 'dis' : ''}`}>음원 업로드<input type="file" accept="audio/*" hidden disabled={!!busy} onChange={(ev) => { onAudio(ev.target.files?.[0]); ev.target.value = ''; }} /></label>
+                <label className={`bs-btn teal ${busy ? 'dis' : ''}`}>음원 업로드<input type="file" accept="audio/*" multiple hidden disabled={!!busy} onChange={(ev) => { onAudio(ev.target.files); ev.target.value = ''; }} /></label>
                 {text && <button type="button" className="bs-btn" onClick={() => setTextPop(text)}>Book Text 보기</button>}
-                <span className="bs-aud">{busy ? <b>{busy}</b> : audio ? `음원: ${audio}` : '음원을 올리면 Book Text와 요약이 자동으로 만들어져요.'}</span>
+                <span className="bs-aud">{busy ? <b>{busy}</b> : audio ? `음원: ${audio}` : '음원을 올리면 Book Text와 요약이 자동으로 만들어져요. 음원이 여러 개면 한꺼번에 선택하세요(파일 이름 순서대로 이어 붙여요).'}</span>
               </div>
               <h4>Confidence</h4>
               {e ? <select value={editConf} onChange={(ev) => setEditConf(ev.target.value as Conf)}><option value="">-</option><option>HIGH</option><option>MEDIUM</option><option>LOW</option></select> : conf ? <span className={`bs-conf ${conf}`}>{conf}</span> : <span className="muted">-</span>}
