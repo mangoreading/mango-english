@@ -16,9 +16,9 @@ interface BookRow { code: string; title: string; series: string; level: string; 
 interface Meta { confidence: Conf; audio_name: string; has_text: boolean; has_sum: boolean; updated_at: string }
 /** 원문 교정(웹 검색 교차 검증) */
 interface Fix { find: string; replace: string; type: 'name' | 'spelling' | 'word'; certainty: 'sure' | 'check'; reason: string; source: string }
-interface PF { applied: Fix[]; pending: Fix[]; canonical?: { title?: string; author?: string; characters?: string[] } }
+interface PF { applied: Fix[]; pending: Fix[]; canonical?: { title?: string; author?: string; characters?: string[] }; sttModel?: string }
 const emptyPF = (): PF => ({ applied: [], pending: [] });
-const fixPF = (x: Partial<PF> | undefined): PF => ({ applied: x?.applied ?? [], pending: x?.pending ?? [], canonical: x?.canonical });
+const fixPF = (x: Partial<PF> | undefined): PF => ({ applied: x?.applied ?? [], pending: x?.pending ?? [], canonical: x?.canonical, sttModel: x?.sttModel });
 const replaceAll = (t: string, a: string, b: string) => t.split(a).join(b);
 /** 확실한 이름·철자 교정은 바로 적용하고, 나머지는 사람이 확인할 목록으로 둔다 */
 function applyProof(text: string, fixes: Fix[]): { text: string; applied: Fix[]; pending: Fix[] } {
@@ -136,9 +136,9 @@ export function BookSummary() {
       for (const [fi, file] of files.entries()) { setBusy(`음원 ${fi + 1}/${files.length} 읽는 중…`); parts.push(await audioToText(file, (d, n) => setBusy(`음원 ${fi + 1}/${files.length}을 글자로 바꾸는 중… ${d}/${n}`), `${book.title}. ${book.series}`)); }
       const t = sentences(parts.filter(Boolean).join('\n\n')); const names = files.map((x) => x.name).join(', ');
       if (t.length < 30) throw new Error('음원에서 글자를 거의 찾지 못했어요. 영어 음원이 맞는지 확인해 주세요.');
-      let tt = t; let npf = emptyPF(); let note = ` 변환 모델: ${[...usedModels].join(', ') || '-'}${fallbackNotes.length ? ' (새 모델 실패로 기존 모델 사용: ' + fallbackNotes[0] + ')' : ''}.`;
+      let tt = t; let npf: PF = { ...emptyPF(), sttModel: [...usedModels].join(', ') }; let note = ` 변환 모델: ${[...usedModels].join(', ') || '-'}${fallbackNotes.length ? ' (새 모델 실패로 기존 모델 사용: ' + fallbackNotes[0] + ')' : ''}.`;
       setBusy('웹 검색으로 이름·철자를 확인하는 중…');
-      try { const r = await proofread(book, t); const a = applyProof(t, r.fixes); tt = a.text; npf = { applied: a.applied, pending: a.pending, canonical: r.canonical }; note += ` 이름·철자 ${a.applied.length}건을 자동 교정했고, 확인이 필요한 ${a.pending.length}건은 Book Text 보기에서 볼 수 있어요.`; }
+      try { const r = await proofread(book, t); const a = applyProof(t, r.fixes); tt = a.text; npf = { applied: a.applied, pending: a.pending, canonical: r.canonical, sttModel: npf.sttModel }; note += ` 이름·철자 ${a.applied.length}건을 자동 교정했고, 확인이 필요한 ${a.pending.length}건은 Book Text 보기에서 볼 수 있어요.`; }
       catch (e) { note += ` (웹 검색 교정은 건너뛰었어요: ${(e as Error).message})`; }
       setText(tt); setAudio(names); setFiles([]); setPf(npf); if (!(await persist(code, { text: tt, sum, conf, audio: names, pf: npf }))) return;
       const r = await makeSummary(book, tt);
@@ -231,7 +231,7 @@ export function BookSummary() {
                 <label className={`bs-btn ${busy ? 'dis' : ''}`}>음원 업로드<input type="file" accept="audio/*" multiple hidden disabled={!!busy} onChange={(ev) => { pick(ev.target.files); ev.target.value = ''; }} /></label>
                 <button type="button" className="bs-btn teal" disabled={!!busy || !files.length} onClick={analyze}>분석</button>
                 {text && <button type="button" className="bs-btn" onClick={() => setTextPop(sentences(text))}>Book Text 보기</button>}
-                <span className="bs-aud">{busy ? <b>{busy}</b> : files.length ? `올린 음원 ${files.length}개: ${files.map((x) => x.name).join(', ')} — [분석]을 누르면 Book Text와 요약을 만들어요.` : audio ? `분석한 음원: ${audio}` : '음원을 올리고 [분석]을 누르면 Book Text와 요약을 만들어요. 음원이 여러 개면 한꺼번에 선택하세요(파일 이름 순서대로 이어 붙여요).'}</span>
+                <span className="bs-aud">{busy ? <b>{busy}</b> : files.length ? `올린 음원 ${files.length}개: ${files.map((x) => x.name).join(', ')} — [분석]을 누르면 Book Text와 요약을 만들어요.` : audio ? `분석한 음원: ${audio}${pf.sttModel ? ` · 변환 모델: ${pf.sttModel}` : ''}` : '음원을 올리고 [분석]을 누르면 Book Text와 요약을 만들어요. 음원이 여러 개면 한꺼번에 선택하세요(파일 이름 순서대로 이어 붙여요).'}</span>
               </div>
               <h4>Confidence</h4>
               {e ? <select value={editConf} onChange={(ev) => setEditConf(ev.target.value as Conf)}><option value="">-</option><option>HIGH</option><option>MEDIUM</option><option>LOW</option></select> : conf ? <span className={`bs-conf ${conf}`}>{conf}</span> : <span className="muted">-</span>}
@@ -301,7 +301,7 @@ function TextPopup({ title, text, focus, pf, onProof, onClose, onSave }: { title
   useEffect(() => { const h = (ev: KeyboardEvent) => { if (ev.key === 'Escape') close(); }; window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); });
   async function check() {
     setBusy(true); setErr('');
-    try { const r = await onProof(t); const a = applyProof(t, r.fixes); setT(a.text); setP({ applied: [...p.applied, ...a.applied], pending: a.pending, canonical: r.canonical }); if (!a.applied.length && !a.pending.length) setErr('고칠 곳을 찾지 못했어요.'); }
+    try { const r = await onProof(t); const a = applyProof(t, r.fixes); setT(a.text); setP({ ...p, applied: [...p.applied, ...a.applied], pending: a.pending, canonical: r.canonical }); if (!a.applied.length && !a.pending.length) setErr('고칠 곳을 찾지 못했어요.'); }
     catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   }
   const apply = (f: Fix) => { setT(replaceAll(t, f.find, f.replace)); setP({ ...p, applied: [...p.applied, f], pending: p.pending.filter((x) => x !== f) }); };
