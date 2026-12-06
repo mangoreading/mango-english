@@ -358,3 +358,8 @@ h3 + .mx-sec { border-top:0; padding-top:6px; }
 .mf-page .bs-fix.done { opacity:.75; } .mf-page .bs-fix small { display:block; color:var(--ink-3); }
 .mf-page .bs-fix code { background:#eef1f6; border-radius:3px; padding:1px 5px; }
 .mf-page .bs-fb { display:flex; gap:6px; flex:none; } .mf-page .bs-fb button { background:#fff; border:1px solid var(--line-2); border-radius:3px; padding:3px 10px; font-size:12px; }
+.mf-page .bs-proof { max-height:300px; }
+.mf-page .bs-fx { flex:1; min-width:0; }
+.mf-page .bs-ctx { position:relative; margin:4px 0; padding:4px 150px 4px 8px; border-left:3px solid #f59e0b; background:#fff; font-size:12.5px; line-height:1.5; }
+.mf-page .bs-ctx .dim { color:var(--ink-3); } .mf-page .bs-ctx mark { background:#fde68a; padding:0 1px; border-radius:2px; }
+.mf-page .bs-ctx .bs-fb { position:absolute; right:6px; top:6px; }

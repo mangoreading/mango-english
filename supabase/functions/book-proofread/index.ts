@@ -11,7 +11,7 @@ const SYS = `You proofread the text of an English children's book that was produ
 Step 1: use web search to confirm the book's exact title, author, and the correct spelling of its main characters' names (use 1-3 searches; prefer the publisher, library, or Wikipedia-type pages).
 Step 2: compare with the text and list corrections.
 Rules:
-- "find" must be an EXACT substring copied from the text (case and punctuation as written), as short as possible but unique enough (3-80 chars). List every distinct wrong variant separately.
+- "find" must be an EXACT substring copied from the text (case and punctuation as written) and must contain ONLY the wrongly heard words, never neighbouring correct words (e.g. if the text says "I, need the grate, had something to say", use find "need the grate" and replace "Nate the Great"; do NOT include the "I"). 3-80 chars. List every distinct wrong variant separately. "replace" must likewise cover only the same span.
 - "replace" is the corrected text for that substring.
 - type: "name" (a character/title name), "spelling" (same name spelled inconsistently), or "word" (an ordinary word that was heard wrongly).
 - certainty: "sure" ONLY when a web source confirms the correct name/spelling AND the wrong form clearly cannot be a real word of the story. Everything else is "check". All "word" items are "check".

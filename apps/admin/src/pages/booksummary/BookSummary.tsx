@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import '../../mf/mf-pages.css';
 import { supabase } from '../../shared/supabase';
 import { audioToText } from './audio';
@@ -239,7 +239,7 @@ export function BookSummary() {
 }
 
 function TextPopup({ title, text, pf, onProof, onClose, onSave }: { title: string; text: string; pf: PF; onProof: (t: string) => Promise<{ canonical: PF['canonical']; fixes: Fix[] }>; onClose: () => void; onSave: (t: string, pf: PF) => void }) {
-  const [t, setT] = useState(text); const [p, setP] = useState<PF>(pf); const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const [showApplied, setShowApplied] = useState(false);
+  const [t, setT] = useState(text); const [p, setP] = useState<PF>(pf); const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const [showApplied, setShowApplied] = useState(false); const ta = useRef<HTMLTextAreaElement>(null);
   const dirty = t !== text || JSON.stringify(p) !== JSON.stringify(pf);
   const close = () => { if (!dirty || window.confirm('저장하지 않은 변경이 있어요. 닫을까요?')) onClose(); };
   useEffect(() => { const h = (ev: KeyboardEvent) => { if (ev.key === 'Escape') close(); }; window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); });
@@ -249,24 +249,42 @@ function TextPopup({ title, text, pf, onProof, onClose, onSave }: { title: strin
     catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   }
   const apply = (f: Fix) => { setT(replaceAll(t, f.find, f.replace)); setP({ ...p, applied: [...p.applied, f], pending: p.pending.filter((x) => x !== f) }); };
+    /** 글 속에서 find 가 나오는 모든 위치 */
+  const where = (f: Fix) => { const r: number[] = []; let i = t.indexOf(f.find); while (i >= 0) { r.push(i); i = t.indexOf(f.find, i + f.find.length); } return r; };
+  const lineAt = (i: number) => { const s0 = t.lastIndexOf('\n', i - 1) + 1; const e0 = t.indexOf('\n', i); return [s0, e0 < 0 ? t.length : e0] as const; };
+  /** 본문에서 그 위치를 선택하고 그 근처로 스크롤 */
+  const goto = (f: Fix, i: number) => { const el = ta.current; if (!el) return; el.focus(); el.setSelectionRange(i, i + f.find.length); el.scrollTop = Math.max(0, (i / Math.max(1, t.length)) * el.scrollHeight - el.clientHeight / 2); };
+  const applyOne = (f: Fix, i: number) => { setT(t.slice(0, i) + f.replace + t.slice(i + f.find.length)); setP({ ...p, applied: p.applied.includes(f) ? p.applied : [...p.applied, f] }); };
   const skip = (f: Fix) => setP({ ...p, pending: p.pending.filter((x) => x !== f) });
   const cn = p.canonical;
   return (
     <div className="bs-pop" role="dialog" aria-modal="true">
       <div className="bs-pbox">
         <div className="bs-ph"><b>Book Text</b><span>{title}</span><button type="button" aria-label="닫기" onClick={close}>✕</button></div>
-        <textarea className="bs-ptext" value={t} onChange={(ev) => setT(ev.target.value)} spellCheck={false} />
+        <textarea ref={ta} className="bs-ptext" value={t} onChange={(ev) => setT(ev.target.value)} spellCheck={false} />
         {(cn?.title || p.applied.length > 0 || p.pending.length > 0 || err) && <div className="bs-proof">
           {cn?.title && <div className="bs-canon">웹에서 확인한 정보: <b>{cn.title}</b>{cn.author ? ` · ${cn.author}` : ''}{cn.characters?.length ? ` · 인물: ${cn.characters.join(', ')}` : ''}</div>}
           {err && <div className="bs-perr">{err}</div>}
           {p.applied.length > 0 && <div><button type="button" className="bs-link" onClick={() => setShowApplied(!showApplied)}>{showApplied ? '▾' : '▸'} 자동으로 고친 곳 {p.applied.length}건</button>
             {showApplied && p.applied.map((f, i) => <div className="bs-fix done" key={i}><code>{f.find}</code> → <code>{f.replace}</code><small>{f.reason}{f.source ? ` · ${f.source}` : ''}</small></div>)}</div>}
-          {p.pending.length > 0 && <div><b className="bs-ptitle">확인이 필요한 곳 {p.pending.length}건</b>
-            {p.pending.map((f, i) => <div className="bs-fix" key={i}><span><code>{f.find}</code> → <code>{f.replace}</code><small>{f.reason}{f.source ? ` · ${f.source}` : ''}</small></span>
-              <span className="bs-fb"><button type="button" onClick={() => apply(f)}>적용</button><button type="button" onClick={() => skip(f)}>무시</button></span></div>)}</div>}
+          {p.pending.some((f) => t.includes(f.find)) && <div><b className="bs-ptitle">확인이 필요한 곳 {p.pending.filter((f) => t.includes(f.find)).length}건 <small className="muted">— 문장을 보고 맞는 곳만 적용하세요</small></b>
+            {p.pending.filter((f) => t.includes(f.find)).map((f, k) => { const at = where(f); return (
+              <div className="bs-fix" key={k}><div className="bs-fx">
+                <div><code>{f.find}</code> → <code>{f.replace}</code> <small>{at.length}곳 · {f.reason}{f.source ? ` · ${f.source}` : ''}</small></div>
+                {at.slice(0, 5).map((i) => { const [a, b] = lineAt(i); const pa = a > 0 ? lineAt(a - 1) : null; const nb = b < t.length ? lineAt(b + 1) : null; return (
+                  <div className="bs-ctx" key={i}>
+                    {pa && <div className="dim">{t.slice(pa[0], pa[1])}</div>}
+                    <div><span>{t.slice(a, i)}</span><mark>{f.find}</mark><span>{t.slice(i + f.find.length, b)}</span></div>
+                    {nb && <div className="dim">{t.slice(nb[0], nb[1])}</div>}
+                    <span className="bs-fb"><button type="button" onClick={() => goto(f, i)}>위치 보기</button><button type="button" onClick={() => applyOne(f, i)}>이 곳만 적용</button></span>
+                  </div>); })}
+                {at.length > 5 && <small className="muted">… 외 {at.length - 5}곳 (모두 적용을 누르면 함께 바뀌어요)</small>}
+              </div>
+              <span className="bs-fb" style={{ flexDirection: 'column' }}><button type="button" onClick={() => apply(f)}>모두 적용</button><button type="button" onClick={() => skip(f)}>무시</button></span></div>); })}
+          </div>}
         </div>}
         <div className="bs-pf"><span className="hint">{t.trim() ? t.trim().split(/\s+/).length : 0} words — 음원에서 변환한 글이에요. 틀린 곳은 고쳐서 저장할 수 있어요.</span>
-          <div style={{ display: 'flex', gap: 8 }}><button type="button" className="bs-btn" disabled={busy} onClick={check}>{busy ? '검사 중…' : '🔎 교정 검사'}</button><button type="button" className="bs-btn" onClick={close}>닫기</button><button type="button" className="bs-btn teal" disabled={!dirty} onClick={() => onSave(t, p)}>저장</button></div></div>
+          <div style={{ display: 'flex', gap: 8 }}><button type="button" className="bs-btn" disabled={busy} onClick={check}>{busy ? '검사 중…' : '🔎 교정 검사'}</button><button type="button" className="bs-btn" onClick={close}>닫기</button><button type="button" className="bs-btn teal" disabled={!dirty} onClick={() => onSave(t, { ...p, pending: p.pending.filter((f) => t.includes(f.find)) })}>저장</button></div></div>
       </div>
     </div>
   );
