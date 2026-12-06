@@ -7,10 +7,22 @@ import { Units } from './pages/units/Units';
 import { Books } from './pages/books/Books';
 import { Studio } from './pages/studio/Studio';
 import { Reading } from './pages/reading/Reading';
-import { PageHead } from './shared/ui';
+import { AcademyInfo } from './pages/academy/Academy';
+import { RentalPage, SchedulePage, type RentalTab } from './mf/MfPages';
 
-export type Tab = 'books' | 'units' | 'tpl' | 'types' | 'studio' | 'reading';
-const TABS: [Tab, string][] = [['books', '교재 관리'], ['units', '단원·콘텐츠'], ['tpl', '흐름 템플릿'], ['types', '활동 템플릿'], ['studio', '이미지/영상 제작'], ['reading', '원서']];
+export type Tab = 'books' | 'units' | 'tpl' | 'types' | 'studio' | 'reading' | 'schedule' | 'academy' | 'billing' | 'consult' | RentalTab;
+/** MangoFarm 형식: 상단 메뉴(그룹) → 하위 탭 */
+const GROUPS: { k: string; n: string; tabs: [Tab, string][] }[] = [
+  { k: 'academy', n: '학원관리', tabs: [['academy', '학원정보']] },
+  { k: 'learn', n: '학습관리', tabs: [['schedule', '학습일정']] },
+  { k: 'textbook', n: '교과서', tabs: [['books', '교재 관리'], ['units', '단원·콘텐츠'], ['tpl', '흐름 템플릿'], ['types', '활동 템플릿'], ['studio', '이미지/영상 제작']] },
+  { k: 'content', n: '상품 · 컨텐츠', tabs: [['reading', 'PRE원서']] },
+  { k: 'rental', n: '도서 대여', tabs: [['rentals', '대여 관리'], ['rstats', '학생별 대여현황'], ['rbooks', '대여 도서 관리']] },
+  { k: 'billing', n: '청구 · 결제', tabs: [['billing', '청구·결제 내역']] },
+  { k: 'consult', n: '상담 · 문의', tabs: [['consult', '가맹상담']] },
+];
+const groupOf = (t: Tab) => GROUPS.find((g) => g.tabs.some(([k]) => k === t)) ?? GROUPS[0];
+const FULL: Tab[] = ['academy', 'billing', 'consult', 'schedule', 'rentals', 'rstats', 'rbooks']; // 좌측 목록 / 우측 상세 형식으로 화면 전체 폭을 쓰는 화면
 
 
 export function App() {
@@ -25,19 +37,29 @@ export function App() {
   }, []);
   if (!configured) return <Shell><div className="mx-card"><h3>설정이 필요해요</h3><p className="mx-muted">{configProblem}</p></div></Shell>;
   if (!ready) return <Shell><p className="mx-muted">불러오는 중…</p></Shell>;
-  return <Shell session={session} tab={tab} setTab={setTab}>{session ? <Gate session={session} tab={tab} /> : <Login />}</Shell>;
+  return <Shell session={session} tab={tab} setTab={setTab}>{session ? <Gate session={session} tab={tab} setTab={setTab!} /> : <Login />}</Shell>;
 }
 
 function Shell({ children, session, tab, setTab }: { children: React.ReactNode; session?: Session | null; tab?: Tab; setTab?: (t: Tab) => void }) {
+  const g = tab ? groupOf(tab) : null;
+  const full = !!tab && FULL.includes(tab);
   return (
     <div className="mx-app">
       <header className="mx-top">
         <b className="mx-brand"><img src="/img/logo.png" alt="Mango English" /></b>
-        {session && setTab && <nav className="mx-menu">{TABS.map(([k, n]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{n}</button>)}</nav>}
-        <span style={{ flex: 1 }} />
-        {session && <span className="mx-who"><span>{session.user.email}</span><button className="mx-out" onClick={() => supabase.auth.signOut()}>로그아웃</button></span>}
+        {session && setTab && <nav className="mx-menu" aria-label="주 메뉴">{GROUPS.map((x) => <button key={x.k} className={g?.k === x.k ? 'on' : ''} onClick={() => setTab(x.tabs[0][0])}>{x.n}</button>)}</nav>}
+        {session && <span className="mx-who"><span>{session.user.email}</span><button className="mx-out" onClick={() => supabase.auth.signOut()}>Log Out</button></span>}
       </header>
-      <main className="mx-main">{children}</main>
+      {session && g && setTab && (
+        <div className="mx-sub">
+          <div className="mx-sub-in">
+            <div className="mx-crumb">{g.n}<span>&gt;</span><b>{g.tabs.find(([k]) => k === tab)?.[1]}</b></div>
+            <div className="mx-tabs" role="tablist">{g.tabs.map(([k, n]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{n}</button>)}</div>
+          </div>
+        </div>
+      )}
+      <main className={full ? 'mx-full' : 'mx-main'}>{children}</main>
+      <footer className="mx-foot"><div><span>이용약관</span><span>개인정보 취급방침</span></div><p>스콜레에듀케이션 · Mango English 관리자</p></footer>
     </div>
   );
 }
@@ -62,7 +84,7 @@ function Login() {
 }
 
 /** 본사(hq) 권한 확인 */
-function Gate({ session, tab }: { session: Session; tab: Tab }) {
+function Gate({ session, tab, setTab }: { session: Session; tab: Tab; setTab: (t: Tab) => void }) {
   const [role, setRole] = useState<string | null | undefined>(undefined);
   useEffect(() => {
     supabase.from('profiles').select('role').eq('id', session.user.id).maybeSingle().then(({ data }) => setRole((data?.role as string) ?? null));
@@ -71,10 +93,10 @@ function Gate({ session, tab }: { session: Session; tab: Tab }) {
   if (role !== 'hq_admin' && role !== 'hq_editor') {
     return <div className="mx-card"><h3>권한이 없어요</h3><p className="mx-muted">이 계정({session.user.email})은 본사 권한이 없어요. 현재 권한: {role ?? '없음'}. 본사 권한 부여는 Supabase SQL Editor에서 할 수 있어요.</p></div>;
   }
-  return <Main uid={session.user.id} tab={tab} />;
+  return <Main uid={session.user.id} tab={tab} setTab={setTab} />;
 }
 
-function Main({ uid, tab }: { uid: string; tab: Tab }) {
+function Main({ uid, tab, setTab }: { uid: string; tab: Tab; setTab: (t: Tab) => void }) {
   return (
     <>
       {tab === 'books' && <Books />}
@@ -83,6 +105,15 @@ function Main({ uid, tab }: { uid: string; tab: Tab }) {
       {tab === 'types' && <Types />}
       {tab === 'studio' && <Studio />}
       {tab === 'reading' && <Reading />}
+      {tab === 'academy' && <AcademyInfo />}
+      {(tab === 'billing' || tab === 'consult') && <Soon name={tab === 'billing' ? '청구 · 결제' : '상담 · 문의'} />}
+      {tab === 'schedule' && <SchedulePage />}
+      {(tab === 'rentals' || tab === 'rstats' || tab === 'rbooks') && <RentalPage tab={tab} onTab={setTab} />}
     </>
   );
+}
+
+/** 메뉴만 먼저 만든 화면 */
+function Soon({ name }: { name: string }) {
+  return <div className="mx-card" style={{ maxWidth: 520, margin: '60px auto', textAlign: 'center' }}><h3>{name}</h3><p className="mx-muted">이 메뉴는 준비 중이에요.</p></div>;
 }
