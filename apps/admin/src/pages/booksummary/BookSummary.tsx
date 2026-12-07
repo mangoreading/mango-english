@@ -238,7 +238,6 @@ export function BookSummary() {
       const { error } = await supabase.from('catalog_books').update({ ...fill, content, updated_at: new Date().toISOString() }).eq('code', b.code);
       if (error) throw new Error(error.message);
       setDone((d) => new Set(d).add(b.code));
-      setMsg({ t: 'ok', keep: true, s: `『${b.title}』 컨텐츠를 만들어 저장했어요. Info 채움: ${filled.join(', ')} · Vocab ${a.vocab.length} · Quiz ${a.quiz.length} · WRT Report ${c.wr.length} · SPK Sentence ${c.ssent.length} · SPK 대화문 ${c.sdlg.length}` + (a.dropped?.quote ? ` (근거 문장을 찾지 못한 Quiz ${a.dropped.quote}개는 인용을 비웠어요)` : '') + (c.dropped?.hint ? ` (Hint가 3개 미만인 WRT ${c.dropped.hint}개는 Book 컨텐츠에서 확인해 주세요)` : '') });
     } catch (e) { setMsg({ t: 'err', s: '컨텐츠를 만들지 못했어요: ' + (e as Error).message }); } finally { setBusy(''); setGenCode(''); }
   }
   async function importFile(file?: File) {
