@@ -93,7 +93,7 @@ export function BookSummary() {
   const [pf, setPf] = useState<PF>(emptyPF());
   const [focus, setFocus] = useState<[number, number] | null>(null); const [textPop, setTextPop] = useState<string | null>(null);
   const [files, setFiles] = useState<File[]>([]); // 올려 둔(아직 분석 전) 음원 파일
-  const [genCode, setGenCode] = useState(''); const [done, setDone] = useState<Set<string>>(new Set()); const [busy, setBusy] = useState(''); const [msg, setMsg] = useState<{ t: 'ok' | 'err'; s: string; keep?: boolean } | null>(null);
+  const [promptOpen, setPromptOpen] = useState(false); const [genCode, setGenCode] = useState(''); const [done, setDone] = useState<Set<string>>(new Set()); const [busy, setBusy] = useState(''); const [msg, setMsg] = useState<{ t: 'ok' | 'err'; s: string; keep?: boolean } | null>(null);
 
   async function loadList() {
     const bs: BookRow[] = [];
@@ -279,13 +279,14 @@ export function BookSummary() {
           <select value={f.conf} onChange={(ev) => setF({ ...f, conf: ev.target.value })}><option value="">Confidence(전체)</option><option>HIGH</option><option>MEDIUM</option><option>LOW</option></select>
           <button className="btn-search" type="submit">Search</button>
         </div></form></div>
+      {promptOpen && <PromptPopup onClose={() => setPromptOpen(false)} />}
       {busy && <div className="bs-busy bs-busy-top" role="status" aria-live="polite"><i className="bs-spin" /><span>{busy}</span><small>끝날 때까지 화면을 닫지 마세요</small><div className="bs-bar"><b /></div></div>}
       {msg && (msg.t === 'err' || msg.keep) && <div className="bs-msg" data-t={msg.t}>{msg.s}</div>}
       {offline && <div className="bs-msg" data-t="warn">서버(catalog_books)를 읽지 못해 예시 3권만 보여 줘요. 이 상태에서는 만들거나 저장할 수 없어요.</div>}
       <div className="bs-split">
         <section className="bs-left">
           <div className="listhead"><div className="cnt">총 <b>{list.length}</b>건 검색되었습니다.</div>
-            <div style={{ display: 'flex', gap: 8 }}><button type="button" className="bs-ai" disabled={!!busy} onClick={genAll}>✦ 전체 AI 생성</button>
+            <div style={{ display: 'flex', gap: 8 }}><button type="button" className="bs-gen-prompt" onClick={() => setPromptOpen(true)}>✎ AI 생성 프롬프트</button><button type="button" className="bs-ai" disabled={!!busy} onClick={genAll}>✦ 전체 AI 생성</button>
               <label className="btn-new acad-new" style={{ cursor: 'pointer' }}>⭱ Import<input type="file" accept=".json,application/json" hidden onChange={(ev) => { importFile(ev.target.files?.[0]); ev.target.value = ''; }} /></label></div></div>
           <div className="tablebox"><table className="bs-t"><thead><tr><th>No.</th><th>Code</th><th>Title</th><th>Level</th><th>Lexile</th><th>Text</th><th>Summary</th><th>Confidence</th><th>컨텐츠 생성</th></tr></thead><tbody>
             {rows.length ? rows.map((b, i) => { const m = meta[b.code]; return (
@@ -425,5 +426,46 @@ function TextPopup({ title, text, focus, pf, onProof, onClose, onSave }: { title
           <div style={{ display: 'flex', gap: 8 }}><button type="button" className="bs-btn" disabled={busy} onClick={check}>{busy ? '검사 중…' : '🔎 교정 검사'}</button><button type="button" className="bs-btn" onClick={close}>닫기</button><button type="button" className="bs-btn teal" disabled={!dirty} onClick={() => onSave(t, { ...p, pending: p.pending.filter((f) => t.includes(f.find)) })}>저장</button></div></div>
       </div>
     </div>
+  );
+}
+
+/** [AI 생성]이 쓰는 프롬프트를 보여 주고 고칠 수 있게 하는 창. 저장하면 다음 생성부터 바로 쓰인다(비워 두거나 기본값이면 서버 기본 프롬프트 사용). */
+const PROMPT_BOXES: [string, string, string][] = [
+  ['content.common', '① 공통 규칙', '모든 항목에 적용되는 규칙: 사용할 근거(Summary·원문), 사실만 쓰기, 레벨별 난이도, 한국어 품질.'],
+  ['content.a', '② Guide · Vocab · Quiz', '첫 번째 호출: Info(Genre·Theme)와 Guide, Vocab, Quiz를 만드는 지시와 출력 형식.'],
+  ['content.b', '③ WRT Report · SPK Sentence · SPK 대화문', '두 번째 호출: WRT Report(질문 은행에서 선택, 하나의 Book Report로 이어지는 답변·Sentence Starter·Hint), SPK Sentence, SPK 대화문을 만드는 지시와 출력 형식.'],
+];
+function PromptPopup({ onClose }: { onClose: () => void }) {
+  const [def, setDef] = useState<Record<string, string>>({}); const [val, setVal] = useState<Record<string, string>>({}); const [orig, setOrig] = useState<Record<string, string>>({});
+  const [st, setSt] = useState('불러오는 중…'); const [saving, setSaving] = useState(false);
+  useEffect(() => { (async () => {
+    const { data, error } = await supabase.functions.invoke('book-content', { body: { mode: 'prompts' } });
+    if (error) { setSt('불러오지 못했어요: ' + await fnError(error)); return; }
+    const d = data.defaults as Record<string, string>; const c = data.custom as Record<string, string>; const v = Object.fromEntries(PROMPT_BOXES.map(([k]) => [k, c[k] ?? d[k]]));
+    setDef(d); setVal(v); setOrig(v); setSt('');
+  })(); }, []);
+  const dirty = JSON.stringify(val) !== JSON.stringify(orig);
+  const close = () => { if (!dirty || window.confirm('저장하지 않은 변경이 있어요. 닫을까요?')) onClose(); };
+  async function save() {
+    setSaving(true);
+    const rows = PROMPT_BOXES.map(([k]) => ({ key: k, body: val[k] === def[k] ? '' : val[k], updated_at: new Date().toISOString() }));
+    const { error } = await supabase.from('ai_prompts').upsert(rows, { onConflict: 'key' }); setSaving(false);
+    if (error) return setSt('저장하지 못했어요: ' + error.message);
+    setOrig(val); setSt('저장했어요. 다음 [AI 생성]부터 적용돼요.');
+  }
+  return (
+    <div className="bs-pop" role="dialog" aria-modal="true"><div className="bs-pbox" style={{ height: 'min(88vh,900px)', width: 'min(1000px,100%)' }}>
+      <div className="bs-ph"><b>AI 생성 프롬프트</b><span>[AI 생성] 버튼을 누를 때 AI에게 주는 지시문이에요</span><button type="button" onClick={close}>✕</button></div>
+      <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: '10px 18px' }}>
+        <p className="muted" style={{ fontSize: 13, lineHeight: 1.6 }}>AI에게는 이 지시문과 함께 <b>① 그 도서의 Book Summary ② 책 원문(줄 번호 포함) ③ 도서 정보(제목·시리즈·Level·Genre) ④ 레벨·장르에 맞는 WRT 표준 질문 은행</b>이 자동으로 전달돼요. 지시문을 고칠 때 <b>JSON 키 이름(guide, vocab, quiz, wr, ssent, sdlg 등)과 출력 형식은 바꾸지 마세요</b>. 형식이 달라지면 결과를 읽지 못해요.</p>
+        {PROMPT_BOXES.map(([k, title, desc]) => (
+          <div key={k} style={{ marginBottom: 14 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><b>{title}</b><span className="muted" style={{ fontSize: 12, flex: 1 }}>{desc}</span>
+              <button type="button" className="btn-gray bc-sm" disabled={val[k] === def[k]} onClick={() => setVal({ ...val, [k]: def[k] })}>기본값으로</button></div>
+            <textarea style={{ width: '100%', boxSizing: 'border-box', minHeight: k === 'content.common' ? 170 : 280, marginTop: 4, border: '1px solid var(--line)', borderRadius: 4, padding: 10, fontSize: 13, lineHeight: 1.55, fontFamily: 'ui-monospace,Menlo,Consolas,monospace' }} value={val[k] ?? ''} onChange={(e) => setVal({ ...val, [k]: e.target.value })} disabled={!def[k]} />
+          </div>))}
+      </div>
+      <div className="bs-pf"><span className="muted">{st}</span><span style={{ display: 'flex', gap: 8 }}><button type="button" className="btn-gray" onClick={close}>닫기</button><button type="button" className="bs-ai" disabled={!dirty || saving} onClick={save}>저장</button></span></div>
+    </div></div>
   );
 }
