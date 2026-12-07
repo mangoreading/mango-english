@@ -141,18 +141,18 @@ function WrBank({ items, onChange, genre, level }: { items: Item[]; onChange: (i
 
 export function ListTab({ k, items, onChange, edit, genre = 'Fiction', level = '1-A' }: ListProps) {
   const vis = items.map((it, i) => ({ it, i }));
-  const [full, setFull] = useState(false); const [open, setOpen] = useState<Set<number>>(new Set());
+  const [fresh, setFresh] = useState<Set<number>>(new Set()); const ed = (i: number) => edit || fresh.has(i); const [full, setFull] = useState(false); const [open, setOpen] = useState<Set<number>>(new Set());
   const drag = useDrag((a, b) => onChange(move(items, vis[a].i, vis[b].i)));
   const set = (i: number, key: string, v: string) => onChange(items.map((it, j) => (j === i ? { ...it, [key]: v } : it)));
-  const del = (i: number) => onChange(items.filter((_, j) => j !== i));
+  const del = (i: number) => { setFresh(new Set()); onChange(items.filter((_, j) => j !== i)); };
   const hasView = k === 'vocab' || k === 'quiz';
   const toggle = (i: number) => setOpen((s) => { const n = new Set(s); if (n.has(i)) n.delete(i); else n.add(i); return n; });
   const F = (i: number, key: string, ph?: string, area?: boolean) => area ? <textarea className="ct-in" rows={2} placeholder={ph} value={items[i][key] ?? ''} onChange={(e) => set(i, key, e.target.value)} /> : <input className="ct-in" placeholder={ph} value={items[i][key] ?? ''} onChange={(e) => set(i, key, e.target.value)} />;
   const typeNo = (n: number) => { const t = vis[n].it.type === 'sub' ? 'sub' : 'main'; return vis.slice(0, n + 1).filter((x) => (x.it.type === 'sub' ? 'sub' : 'main') === t).length; };
 
-  const rowTools = (n: number, i: number) => <><Grip {...drag.handle(n)} />{edit && <Del onClick={() => del(i)} />}</>;
+  const rowTools = (n: number, i: number) => <><Grip {...drag.handle(n)} />{ed(i) && <Del onClick={() => del(i)} />}</>;
   let body: React.ReactNode;
-  if (k === 'vocab') body = vis.map(({ it, i }, n) => edit ? (
+  if (k === 'vocab') body = vis.map(({ it, i }, n) => ed(i) ? (
     <div className="ct-row ct-card" key={i} {...drag.row(n)}><div className="ct-ch">{rowTools(n, i)}<b>{n + 1}</b></div>
       <div className="ct-g">{F(i, 'word', '단어')}<select className="ct-in" value={it.pos || 'NOUN'} onChange={(e) => set(i, 'pos', e.target.value)}>{POS.map((p) => <option key={p}>{p}</option>)}</select></div>
       {F(i, 'meaning', '뜻(한글)')}{F(i, 'def', '영어 뜻풀이', true)}{F(i, 'syn', '비슷한 말 (쉼표로 구분)')}{F(i, 'ex', '예문', true)}{F(i, 'exKo', '예문 번역', true)}</div>
@@ -160,7 +160,7 @@ export function ListTab({ k, items, onChange, edit, genre = 'Fiction', level = '
     <div className="ct-row ct-vfull" key={i} {...drag.row(n)}><Grip {...drag.handle(n)} /><div><b className="ct-w">{it.word}</b>
       <div>{it.pos ? `(${it.pos}) ` : ''}{it.meaning}</div>{it.def && <div className="ct-s">{it.def}</div>}{it.syn && <div className="ct-s">{it.syn}</div>}{it.ex && <div className="ct-s">{it.ex}</div>}{it.exKo && <div className="ct-s">{it.exKo}</div>}</div></div>
   ) : <div className="ct-row ct-line" key={i} {...drag.row(n)}><Grip {...drag.handle(n)} /><b className="ct-w">{it.word}</b><span>{it.meaning}</span></div>);
-  else if (k === 'quiz') body = vis.map(({ it, i }, n) => edit ? (
+  else if (k === 'quiz') body = vis.map(({ it, i }, n) => ed(i) ? (
     <div className="ct-row ct-card" key={i} {...drag.row(n)}><div className="ct-ch">{rowTools(n, i)}<b>Q{n + 1}</b></div>{F(i, 'q', '문제', true)}
       {ABCD.map((c) => <div className="ct-opt" key={c}><label><input type="radio" name={`ans${i}`} checked={(it.ans || 'a') === c} onChange={() => set(i, 'ans', c)} />{c}.</label>{F(i, c, `보기 ${c}`)}</div>)}
       {F(i, 'exp', '해설(한글)', true)}{F(i, 'quote', '인용(책 속 문장)', true)}</div>
@@ -168,32 +168,32 @@ export function ListTab({ k, items, onChange, edit, genre = 'Fiction', level = '
     <div className="ct-row ct-q" key={i} {...drag.row(n)}><div className="ct-qh" onClick={() => !full && toggle(i)}><Grip {...drag.handle(n)} /><b>Q{n + 1}</b><span>{it.q}</span></div>
       {(full || open.has(i)) && <div className="ct-qb">{ABCD.map((c) => it[c] ? <div key={c} className={(it.ans || 'a') === c ? 'ok' : ''}>{c}. {it[c]}</div> : null)}{it.exp && <div className="ct-s">해설: {it.exp}</div>}{it.quote && <div className="ct-s q">인용: “{it.quote}”</div>}</div>}</div>));
   else if (k === 'ssent') body = <table className="ct-tb"><thead><tr><th /><th>No.</th><th>Sentence (Read aloud)</th><th>한글 번역</th></tr></thead><tbody>
-    {vis.map(({ it, i }, n) => <tr className="ct-row" key={i} {...drag.row(n)}><td className="ct-tg">{rowTools(n, i)}</td><td>{n + 1}</td><td>{edit ? F(i, 'sentence', '', true) : it.sentence}</td><td>{edit ? F(i, 'meaning', '', true) : it.meaning}</td></tr>)}</tbody></table>;
+    {vis.map(({ it, i }, n) => <tr className="ct-row" key={i} {...drag.row(n)}><td className="ct-tg">{rowTools(n, i)}</td><td>{n + 1}</td><td>{ed(i) ? F(i, 'sentence', '', true) : it.sentence}</td><td>{ed(i) ? F(i, 'meaning', '', true) : it.meaning}</td></tr>)}</tbody></table>;
   else if (k === 'wr') body = <table className="ct-tb ct-wr"><thead><tr><th /><th>type</th><th>No.</th><th>Question / Answer</th><th>lines</th></tr></thead><tbody>
     {vis.map(({ it, i }, n) => { const sl = WR_SECTIONS.findIndex((x) => x.id === it.sec); const secName = sl >= 0 ? `${sl + 1}. ${genre === 'Nonfiction' ? WR_SECTIONS[sl].koN : WR_SECTIONS[sl].ko}` : ''; const sts = WR_STARTERS.filter((x) => x[0] === (genre === 'Nonfiction' ? 'N' : 'F') && x[1] === it.sec && x[2] === tierOf(level)).map((x) => x[3]); const hints = (it.hint ?? '').split('\n').filter((x) => x.trim()); return (
       <tr className="ct-row" key={i} {...drag.row(n)}><td className="ct-tg">{rowTools(n, i)}</td>
-      <td>{edit ? <select className="ct-in" value={it.type || 'main'} onChange={(e) => set(i, 'type', e.target.value)}><option>main</option><option>sub</option></select> : <span className={`ct-badge ${it.type === 'sub' ? 'sub' : ''}`}>{it.type === 'sub' ? 'sub' : 'main'}</span>}</td>
+      <td>{ed(i) ? <select className="ct-in" value={it.type || 'main'} onChange={(e) => set(i, 'type', e.target.value)}><option>main</option><option>sub</option></select> : <span className={`ct-badge ${it.type === 'sub' ? 'sub' : ''}`}>{it.type === 'sub' ? 'sub' : 'main'}</span>}</td>
       <td>{typeNo(n)}</td>
-      <td className="l">{edit ? <>
+      <td className="l">{ed(i) ? <>
         <select className="ct-in" value={it.sec ?? ''} onChange={(e) => set(i, 'sec', e.target.value)}><option value="">섹션 선택</option>{WR_SECTIONS.map((x, j) => <option key={x.id} value={x.id}>{j + 1}. {genre === 'Nonfiction' ? x.koN : x.ko}</option>)}</select>
         {F(i, 'q', '질문(영어)')}{F(i, 'qKo', '질문(한글)')}
         <input className="ct-in" list={`st${i}`} placeholder="Sentence Starter (예: I like ____ because ____.)" value={it.st ?? ''} onChange={(e) => set(i, 'st', e.target.value)} /><datalist id={`st${i}`}>{sts.map((x) => <option key={x} value={x} />)}</datalist>
         {F(i, 'a', '답변 — Full sentence 형식의 Reference', true)}
         {F(i, 'hint', 'Hint — 한 줄에 하나씩 (3~4개)', true)}</>
         : <div className="ct-wrv">{secName && <div className="ct-s">{secName}</div>}<div>{it.q}</div><div>{it.qKo}</div><div>{it.st}</div><div>{it.a}</div><div className="ct-s">{hints.length ? hints.join(' / ') : 'hint 없음'}</div></div>}
-        {edit && (it.hint ?? '').trim() && (hints.length < 3 || hints.length > 4) ? <div className="hint bad">Hint {hints.length}개 (3~4개 권장)</div> : null}</td>
+        {ed(i) && (it.hint ?? '').trim() && (hints.length < 3 || hints.length > 4) ? <div className="hint bad">Hint {hints.length}개 (3~4개 권장)</div> : null}</td>
       <td>{sentCount(it.a ?? '')}</td></tr>); })}</tbody></table>;
   else body = <table className="ct-tb"><thead><tr><th /><th>No.</th><th>A : AI Tutor</th><th>B : 학생</th></tr></thead><tbody>
-    {vis.map(({ it, i }, n) => <tr className="ct-row" key={i} {...drag.row(n)}><td className="ct-tg">{rowTools(n, i)}</td><td>{n + 1}</td><td>{edit ? F(i, 'a', '', true) : it.a}</td><td>{edit ? F(i, 'b', '', true) : it.b}</td></tr>)}</tbody></table>;
+    {vis.map(({ it, i }, n) => <tr className="ct-row" key={i} {...drag.row(n)}><td className="ct-tg">{rowTools(n, i)}</td><td>{n + 1}</td><td>{ed(i) ? F(i, 'a', '', true) : it.a}</td><td>{ed(i) ? F(i, 'b', '', true) : it.b}</td></tr>)}</tbody></table>;
 
   return (
     <div className="ct-list">
       <div className="ct-bar"><span>총 <b>{vis.length}</b>개</span>
         <span style={{ flex: 1 }} />
         {hasView && <><button type="button" className={`ct-vw ${!full ? 'on' : ''}`} onClick={() => setFull(false)}>간략보기</button><span className="muted">|</span><button type="button" className={`ct-vw ${full ? 'on' : ''}`} onClick={() => setFull(true)}>전체보기</button></>}</div>
-      <div className="ct-body">{body}{!vis.length && <div className="ct-empty">등록된 항목이 없어요. +New 로 추가해 보세요.</div>}</div>
+      <div className="ct-body">{body}{!vis.length && <div className="ct-empty">등록된 항목이 없어요. +New 를 눌러 입력해 보세요.</div>}</div>
       {k === 'wr' && <WrBank items={items} onChange={onChange} genre={genre} level={level} />}
-      <button type="button" className="ct-new" onClick={() => onChange([...items, blank(k)])}>+New</button>
+      <button type="button" className="ct-new" onClick={() => { setFresh((f) => new Set(f).add(items.length)); onChange([...items, blank(k)]); setTimeout(() => document.querySelector('.ct-list .ct-body')?.lastElementChild?.scrollIntoView({ block: 'nearest' }), 50); }}>+New</button>
       <p className="hint">{k === 'quiz' && !full ? '행을 클릭하면 보기와 정답이 펼쳐집니다. ' : ''}☰ 아이콘을 드래그하여 순서를 변경할 수 있습니다.{edit ? ' 지금은 목록 편집 중이에요.' : ''}</p>
     </div>
   );
