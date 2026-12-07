@@ -11,7 +11,7 @@ interface Place { name: string; desc: string }
 interface Info { title: string; author: string; illustrator: string; year: string; publisher: string; series: string; seriesOrder: string; readingLevel: string; pages?: string; note: string; sources: { title: string; url: string }[] }
 interface Report { checked: number; verdict: string; fixed: { at: string; was: string; now: string; why: string }[]; removed: { at: string; was: string; why: string }[]; added: { at: string; now: string; why: string }[]; skipped: number }
 /** 근거 줄 번호: 모든 항목 끝에 [L12] 처럼 붙는다(Book Text의 줄 번호 = 비어 있지 않은 줄의 순서) */
-interface Sum { overview: string; characters: Char[]; relations: string[]; plot: { beginning: string; middle: string; end: string }; events: string[]; problem: { problem: string; attempts: string[]; solution: string }; clues: string[]; settings: Place[]; themes: string[]; details: string[]; quotes: string[]; vocab: string[]; patterns: string[]; textIssues: string[]; info?: Info; report?: Report }
+interface Sum { overview: string; characters: Char[]; relations: string[]; plot: { beginning: string; middle: string; end: string }; events: string[]; problem: { problem: string; attempts: string[]; solution: string }; clues: string[]; settings: Place[]; themes: string[]; details: string[]; quotes: string[]; vocab: string[]; patterns: string[]; textIssues: string[]; info?: Info; report?: Report; confReason?: string }
 type Conf = '' | 'HIGH' | 'MEDIUM' | 'LOW';
 interface BookRow { code: string; title: string; series: string; level: string; lexile: number | null; genre?: string }
 interface Meta { confidence: Conf; audio_name: string; has_text: boolean; has_sum: boolean; updated_at: string }
@@ -140,22 +140,23 @@ export function BookSummary() {
     setMeta((m) => ({ ...m, [code]: { confidence: v.conf, audio_name: v.audio, has_text: !!v.text, has_sum: hasSum(v.sum), updated_at: now } })); setUpd(now); return true;
   }
   /** 요약 만들기 3단계: ① 줄 번호 근거가 붙은 요약 → ② 원문과 다시 대조(고침·삭제·추가) → ③ 웹에서 책 정보 확인(실패해도 요약은 유지) */
-  async function makeSummary(b: BookRow, t: string): Promise<{ sum: Sum; conf: Conf; note: string; fixes: Fix[] }> {
+  async function makeSummary(b: BookRow, t: string): Promise<{ sum: Sum; conf: Conf; note: string; fixes: Fix[] }> { let reason = '';
     const base = { title: b.title, series: b.series, level: b.level, lexile: b.lexile, text: sentences(t) };
     const call = async <T,>(body: Record<string, unknown>): Promise<T> => { const { data, error } = await supabase.functions.invoke('book-summary', { body: { ...base, ...body } }); if (error) throw new Error(await fnError(error)); return data as T; };
     setBusy('① 요약을 뽑는 중… (원문 줄마다 근거를 붙여요)');
-    const a = await call<{ summary?: Partial<Sum>; confidence?: Conf; noEvidence?: number }>({ mode: 'summary' }); if (!a.summary) throw new Error('요약을 받지 못했어요');
+    const a = await call<{ summary?: Partial<Sum>; confidence?: Conf; confReason?: string; noEvidence?: number }>({ mode: 'summary' }); if (!a.summary) throw new Error('요약을 받지 못했어요'); reason = a.confReason ?? '';
     let sum = fix(a.summary); let conf = (['HIGH', 'MEDIUM', 'LOW'].includes(String(a.confidence)) ? a.confidence : 'MEDIUM') as Conf; let note = ''; let fixes: Fix[] = [];
     try {
       setBusy('② 원문과 한 줄씩 대조해 확인하는 중…');
-      const v = await call<{ summary?: Partial<Sum>; confidence?: Conf; report?: Report; textFixes?: { line: number; find: string; replace: string; why: string }[] }>({ mode: 'verify', summary: sum });
+      const v = await call<{ summary?: Partial<Sum>; confidence?: Conf; confReason?: string; report?: Report; textFixes?: { line: number; find: string; replace: string; why: string }[] }>({ mode: 'verify', summary: sum });
       fixes = (v.textFixes ?? []).map((x) => ({ find: x.find, replace: x.replace, type: 'spelling' as const, certainty: 'check' as const, reason: `${x.why} (L${x.line})`, source: '원문 대조' }));
-      if (v.summary) { sum = fix(v.summary); sum.report = v.report; if (['HIGH', 'MEDIUM', 'LOW'].includes(String(v.confidence))) conf = v.confidence as Conf; const r = v.report; if (r) note += ` 검증: 고침 ${r.fixed.length} · 삭제 ${r.removed.length} · 추가 ${r.added.length}.`; }
+      if (v.summary) { sum = fix(v.summary); sum.report = v.report; if (['HIGH', 'MEDIUM', 'LOW'].includes(String(v.confidence))) { conf = v.confidence as Conf; reason = v.confReason ?? ''; } const r = v.report; if (r) note += ` 검증: 고침 ${r.fixed.length} · 삭제 ${r.removed.length} · 추가 ${r.added.length}.`; }
     } catch (e) { note += ' (검증 단계 실패: ' + (e as Error).message + ' — 검증 전 요약이에요. [재생성]으로 다시 해 보세요.)'; if (conf === 'HIGH') conf = 'MEDIUM'; }
     try {
       setBusy('③ 웹에서 책 정보를 확인하는 중…');
       const r = await call<{ info?: Info }>({ mode: 'info' }); if (r.info) sum.info = r.info;
     } catch (e) { note += ' (책 정보 확인 실패: ' + (e as Error).message + ')'; }
+    sum.confReason = conf === 'HIGH' ? '' : reason || (conf === 'MEDIUM' && /검증 단계 실패/.test(note) ? '검증 단계가 실패해 검증 전 요약이에요' : reason);
     return { sum, conf, note, fixes };
   }
 
@@ -327,7 +328,7 @@ export function BookSummary() {
                 <span className="bs-aud">{busy ? <b>{busy}</b> : files.length ? `올린 음원 ${files.length}개: ${files.map((x) => x.name).join(', ')} — [분석]을 누르면 Book Text와 요약을 만들어요.` : audio ? `분석한 음원: ${audio}${pf.sttModel ? ` · 변환 모델: ${pf.sttModel}` : ''}` : '음원을 올리고 [분석]을 누르면 Book Text와 요약을 만들어요. 음원이 여러 개면 한꺼번에 선택하세요(파일 이름 순서대로 이어 붙여요).'}</span>
               </div>
               <h4>Confidence</h4>
-              {e ? <select value={editConf} onChange={(ev) => setEditConf(ev.target.value as Conf)}><option value="">-</option><option>HIGH</option><option>MEDIUM</option><option>LOW</option></select> : conf ? <span className={`bs-conf ${conf}`}>{conf}</span> : <span className="muted">-</span>}
+              {e ? <select value={editConf} onChange={(ev) => setEditConf(ev.target.value as Conf)}><option value="">-</option><option>HIGH</option><option>MEDIUM</option><option>LOW</option></select> : conf ? <span className={`bs-conf ${conf}`}>{conf}</span> : <span className="muted">-</span>}{!e && conf && conf !== 'HIGH' && shown.confReason && <p className="bs-confwhy">{shown.confReason}</p>}
               {shown.info && <><h4>Book Info <small className="muted">웹에서 확인한 책 정보 · 줄거리에는 쓰지 않아요</small></h4><div className="bs-info">
                 {([['제목', shown.info.title], ['저자', shown.info.author], ['삽화', shown.info.illustrator], ['출간', shown.info.year], ['출판사', shown.info.publisher], ['시리즈', [shown.info.series, shown.info.seriesOrder].filter(Boolean).join(' · ')], ['레벨', shown.info.readingLevel], ['쪽수', shown.info.pages ?? '']] as const).filter(([, v]) => v).map(([k, v]) => <div key={k}><span>{k}</span>{v}</div>)}
                 {shown.info.note && <div className="note">{shown.info.note}</div>}
