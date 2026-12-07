@@ -23,11 +23,11 @@ Produce these keys:
 {
  "genre": "Fiction if the book tells a story with characters and events, otherwise Nonfiction (facts, information, how things work, real people or places)",
  "theme": "ONE short topic label in English, 1-3 words, e.g. Fall, Friendship, Animals, Cars (the book's main topic, from the text)",
- "guide": {"en": "3-5 simple sentences introducing the book to a student WITHOUT spoiling the ending", "ko": "Korean translation of the English text"},
- "vocab": [{"word": "", "pos": "NOUN|VERB|ADJECTIVE|ADVERB|PREPOSITION|PRONOUN|CONJUNCTION|OTHER", "meaning": "Korean meaning in this context", "def": "very simple English definition", "syn": "comma-separated similar words or empty", "ex": "an example sentence COPIED EXACTLY from the book text containing the word (or empty if none)", "exKo": "Korean translation of ex"}],
+ "guide": {"en": "a detailed guide text for the student, 9-12 sentences in simple English: what kind of book it is, who the main characters are, where and when it happens, what the story starts with, what to notice or think about while reading, the main theme or topic, and a few useful words or patterns to look for. Do NOT reveal the ending or the solution", "ko": "a faithful Korean translation of the whole English guide text"},
+ "vocab": [{"word": "", "pos": "NOUN|VERB|ADJECTIVE|ADVERB|PREPOSITION|PRONOUN|CONJUNCTION|OTHER", "meaning": "Korean meaning in this context", "def": "very simple English definition", "syn": "comma-separated similar words or empty", "ex": "ONE example sentence that contains the word: copy a sentence from the book text when one fits, otherwise write a simple natural sentence of your own that uses the word with the same meaning", "exKo": "Korean translation of ex"}],
  "quiz": [{"q": "question in English", "a": "", "b": "", "c": "", "d": "", "ans": "a|b|c|d", "exp": "short Korean explanation of why the answer is right", "quote": "the sentence from the book text that proves the answer, copied EXACTLY"}]
 }
-VOCAB: 10-15 words that appear in the book text and are useful for this tier. Mix nouns, verbs, adjectives. No character names.
+VOCAB: 10-15 words that appear in the book text and are useful for this tier. Mix nouns, verbs, adjectives. No character names. EVERY field must be filled for EVERY word: pos, Korean meaning, a very simple English definition (def), 1-3 similar words (syn; if there is truly none, use a close related word), an example sentence (ex) and its Korean translation (exKo). Use the base form of the word for 'word'.
 QUIZ: 8-10 multiple-choice comprehension questions covering the story in order (characters, events, details, cause and effect, ending, and for higher tiers an inference clearly supported by the text). Exactly one option is correct and it must be directly supported by the quote. Distractors must be plausible but clearly wrong according to the text. Balance the correct letters across a, b, c, d. Question and options must be easy to read for the tier.`;
 
 const SYS_B = `${COMMON}
@@ -85,8 +85,8 @@ Deno.serve(async (req) => {
     let user = `${head}\n\nSUMMARY (source of truth):\n${JSON.stringify(b.summary ?? {})}\n\nBOOK TEXT:\n${lines}`;
 
     if (part === 'a') {
-      const j = lastJson(await claude(key, { max_tokens: 9000, system: SYS_A, messages: [{ role: 'user', content: user }] }));
-      const vocab = arr(j.vocab).map((o) => ({ word: str(o.word), pos: POS.includes(str(o.pos).toUpperCase()) ? str(o.pos).toUpperCase() : 'OTHER', meaning: str(o.meaning), def: str(o.def), syn: str(o.syn), ex: inText(str(o.ex)) ? str(o.ex) : '', exKo: inText(str(o.ex)) ? str(o.exKo) : '' })).filter((o) => o.word && o.meaning);
+      const j = lastJson(await claude(key, { max_tokens: 12000, system: SYS_A, messages: [{ role: 'user', content: user }] }));
+      const vocab = arr(j.vocab).map((o) => ({ word: str(o.word), pos: POS.includes(str(o.pos).toUpperCase()) ? str(o.pos).toUpperCase() : 'OTHER', meaning: str(o.meaning), def: str(o.def), syn: str(o.syn), ex: str(o.ex), exKo: str(o.exKo) })).filter((o) => o.word && o.meaning);
       const quiz = arr(j.quiz).map((o) => ({ q: str(o.q), a: str(o.a), b: str(o.b), c: str(o.c), d: str(o.d), ans: ['a', 'b', 'c', 'd'].includes(str(o.ans).toLowerCase()) ? str(o.ans).toLowerCase() : '', exp: str(o.exp), quote: inText(str(o.quote)) ? str(o.quote) : '' })).filter((o) => o.q && o.a && o.b && o.c && o.d && o.ans);
       const g = (j.guide ?? {}) as Record<string, unknown>;
       return json({ genre: str(j.genre) === 'Nonfiction' ? 'Nonfiction' : 'Fiction', theme: str(j.theme).slice(0, 40), guide: { en: str(g.en), ko: str(g.ko) }, vocab, quiz, dropped: { quote: quiz.filter((x) => !x.quote).length } });
