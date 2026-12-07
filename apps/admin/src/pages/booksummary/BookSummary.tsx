@@ -93,7 +93,7 @@ export function BookSummary() {
   const [pf, setPf] = useState<PF>(emptyPF());
   const [focus, setFocus] = useState<[number, number] | null>(null); const [textPop, setTextPop] = useState<string | null>(null);
   const [files, setFiles] = useState<File[]>([]); // 올려 둔(아직 분석 전) 음원 파일
-  const [done, setDone] = useState<Set<string>>(new Set()); const [busy, setBusy] = useState(''); const [msg, setMsg] = useState<{ t: 'ok' | 'err'; s: string; keep?: boolean } | null>(null);
+  const [genCode, setGenCode] = useState(''); const [done, setDone] = useState<Set<string>>(new Set()); const [busy, setBusy] = useState(''); const [msg, setMsg] = useState<{ t: 'ok' | 'err'; s: string; keep?: boolean } | null>(null);
 
   async function loadList() {
     const bs: BookRow[] = [];
@@ -225,7 +225,7 @@ export function BookSummary() {
     const bank = WR_QUESTIONS.filter((x) => x[0] === kind && x[2] === tier).map((x) => ({ sec: x[1], q: x[4], qKo: x[5], st: WR_STARTERS.find((y) => y[0] === kind && y[1] === x[1] && y[2] === tier)?.[3] ?? '' }));
     const base = { title: b.title, series: b.series, level: b.level, tier, genre: b.genre === 'Nonfiction' ? 'Nonfiction' : 'Fiction', text: s.book_text, summary: stripEv(s.summary), bank };
     const call = async <T,>(part: 'a' | 'b'): Promise<T> => { const { data, error } = await supabase.functions.invoke('book-content', { body: { ...base, part } }); if (error) throw new Error(await fnError(error)); return data as T; };
-    setBusy(`『${b.title}』 컨텐츠를 만드는 중… ① Guide · Vocab · Quiz`);
+    setGenCode(b.code); setBusy(`『${b.title}』 컨텐츠를 만드는 중… ① Guide · Vocab · Quiz`);
     try {
       const a = await call<{ guide: { en: string; ko: string }; vocab: unknown[]; quiz: unknown[]; dropped?: { quote: number } }>('a');
       setBusy(`『${b.title}』 컨텐츠를 만드는 중… ② WRT Report · SPK`);
@@ -235,7 +235,7 @@ export function BookSummary() {
       if (error) throw new Error(error.message);
       setDone((d) => new Set(d).add(b.code));
       setMsg({ t: 'ok', keep: true, s: `『${b.title}』 컨텐츠를 만들어 저장했어요. Vocab ${a.vocab.length} · Quiz ${a.quiz.length} · WRT Report ${c.wr.length} · SPK Sentence ${c.ssent.length} · SPK 대화문 ${c.sdlg.length}` + (a.dropped?.quote ? ` (근거 문장을 찾지 못한 Quiz ${a.dropped.quote}개는 인용을 비웠어요)` : '') + (c.dropped?.hint ? ` (Hint가 3개 미만인 WRT ${c.dropped.hint}개는 Book 컨텐츠에서 확인해 주세요)` : '') });
-    } catch (e) { setMsg({ t: 'err', s: '컨텐츠를 만들지 못했어요: ' + (e as Error).message }); } finally { setBusy(''); }
+    } catch (e) { setMsg({ t: 'err', s: '컨텐츠를 만들지 못했어요: ' + (e as Error).message }); } finally { setBusy(''); setGenCode(''); }
   }
   async function importFile(file?: File) {
     if (!file) return;
@@ -270,6 +270,7 @@ export function BookSummary() {
           <select value={f.conf} onChange={(ev) => setF({ ...f, conf: ev.target.value })}><option value="">Confidence(전체)</option><option>HIGH</option><option>MEDIUM</option><option>LOW</option></select>
           <button className="btn-search" type="submit">Search</button>
         </div></form></div>
+      {busy && <div className="bs-busy bs-busy-top" role="status" aria-live="polite"><i className="bs-spin" /><span>{busy}</span><small>끝날 때까지 화면을 닫지 마세요</small><div className="bs-bar"><b /></div></div>}
       {msg && (msg.t === 'err' || msg.keep) && <div className="bs-msg" data-t={msg.t}>{msg.s}</div>}
       {offline && <div className="bs-msg" data-t="warn">서버(catalog_books)를 읽지 못해 예시 3권만 보여 줘요. 이 상태에서는 만들거나 저장할 수 없어요.</div>}
       <div className="bs-split">
@@ -282,7 +283,7 @@ export function BookSummary() {
               <tr key={b.code} className={b.code === sel ? 'sel' : ''} onClick={() => open(b.code)}>
                 <td>{(cur - 1) * size + i + 1}</td><td>{b.code}</td><td className="l">{b.title}</td><td>{b.level}</td><td>{b.lexile ?? '-'}</td>
                 <td><span className={m?.has_text ? 'bc-dot on' : 'bc-dot'}>{m?.has_text ? '●' : '○'}</span></td><td><span className={m?.has_sum ? 'bc-dot on' : 'bc-dot'}>{m?.has_sum ? '●' : '○'}</span></td><td>{m?.confidence ? <span className={`bs-conf ${m.confidence}`}>{m.confidence}</span> : <span className="muted">-</span>}</td>
-                <td onClick={(ev) => ev.stopPropagation()}><button type="button" className="bs-gen" disabled={!!busy || !m?.has_sum} title={m?.has_sum ? '' : '먼저 Book Summary를 만들어 주세요'} onClick={() => genContent(b)}>{done.has(b.code) ? '다시 생성' : 'AI 생성'}</button></td></tr>); })
+                <td onClick={(ev) => ev.stopPropagation()}><button type="button" className="bs-gen" disabled={!!busy || !m?.has_sum} title={m?.has_sum ? '' : '먼저 Book Summary를 만들어 주세요'} onClick={() => genContent(b)}>{genCode === b.code ? <><i className="bs-spin sm" /> 생성 중…</> : done.has(b.code) ? '다시 생성' : 'AI 생성'}</button></td></tr>); })
               : <tr className="empty"><td colSpan={9}>검색 결과가 없습니다.</td></tr>}</tbody></table></div>
           <div className="bs-pager"><select value={size} onChange={(ev) => { setSize(+ev.target.value); setPage(1); }}>{[20, 50, 100].map((n) => <option key={n} value={n}>{n}개씩 보기</option>)}</select>
             <div className="pg"><button type="button" disabled={cur <= 1} onClick={() => setPage(cur - 1)}>‹</button><span>{cur} / {pages}</span><button type="button" disabled={cur >= pages} onClick={() => setPage(cur + 1)}>›</button></div></div>
@@ -290,7 +291,7 @@ export function BookSummary() {
         <section className="bs-right">
           {!book ? <div className="bs-none">왼쪽 목록에서 책을 선택해 주세요.</div> : (<>
             <div className="bs-rh">Content Summary</div>
-            {busy && <div className="bs-busy" role="status" aria-live="polite"><i className="bs-spin" /><span>{busy}</span><small>끝날 때까지 화면을 닫지 마세요</small><div className="bs-bar"><b /></div></div>}
+            
             <div className="bs-body">
               <div className="bs-title"><b>{book.title}</b><span>{book.series || '-'} · {book.level}{book.lexile ? ` · Lexile ${book.lexile}` : ''}</span></div>
               <div className="bs-textbar">

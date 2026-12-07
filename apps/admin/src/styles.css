@@ -441,3 +441,4 @@ h3 + .mx-sec { border-top:0; padding-top:6px; }
 .ct-wr td{vertical-align:top}.ct-wr textarea.ct-in{min-width:150px}
 .ct-wrv{line-height:1.7;font-size:14px}.ct-wrc .ct-in{margin-bottom:4px}
 .bs-gen{background:#f59e0b;color:#fff;border:0;border-radius:4px;padding:3px 10px;font-size:12px;cursor:pointer}.bs-gen:disabled{background:#d8dce3;cursor:not-allowed}
+.bs-busy-top{margin:8px 0}.bs-spin.sm{display:inline-block;width:10px;height:10px;border-width:2px;vertical-align:-1px;margin-right:4px}
