@@ -110,6 +110,14 @@ export function BookSummary() {
       if ((data ?? []).length < 1000) break;
     }
     setMeta(m);
+    // 이미 컨텐츠가 만들어진 도서(Guide 글이나 첫 Quiz 문제가 있는 도서)는 버튼을 '다시 생성'으로 보여 준다
+    const has = new Set<string>();
+    for (let from = 0; ; from += 1000) {
+      const { data } = await supabase.from('catalog_books').select('code,g:content->guide->>en,q:content->lists->quiz->0->>q,v:content->lists->vocab->0->>word').order('code').range(from, from + 999);
+      for (const r of (data ?? []) as { code: string; g: string | null; q: string | null; v: string | null }[]) if (r.g || r.q || r.v) has.add(r.code);
+      if ((data ?? []).length < 1000) break;
+    }
+    setDone(has);
   }
   useEffect(() => { loadList(); }, []);
   useEffect(() => { if (!msg) return; const t = setTimeout(() => setMsg(null), 6000); return () => clearTimeout(t); }, [msg]);
