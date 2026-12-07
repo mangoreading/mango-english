@@ -224,7 +224,13 @@ export function BookSummary() {
     const tier = tierOf(b.level);
     const base = { title: b.title, series: b.series, level: b.level, tier, genre: row?.genre === 'Nonfiction' ? 'Nonfiction' : 'Fiction', text: s.book_text, summary: stripEv(s.summary) } as Record<string, unknown>;
     const call = async <T,>(part: 'a' | 'b'): Promise<T> => { const { data, error } = await supabase.functions.invoke('book-content', { body: { ...base, part } }); if (error) throw new Error(await fnError(error)); return data as T; };
-    setGenCode(b.code); setBusy(`『${b.title}』 컨텐츠를 만드는 중… ① Guide · Vocab · Quiz`);
+    setGenCode(b.code);
+    let inf = (s.summary as Sum).info; // 책 정보(저자·출판사·연도)가 아직 없으면 먼저 웹에서 확인해 요약에 저장해 둔다
+    if (!inf?.author && !inf?.publisher && !inf?.year) {
+      setBusy(`『${b.title}』 책 정보를 웹에서 확인하는 중…`);
+      try { const { data } = await supabase.functions.invoke('book-summary', { body: { mode: 'info', title: b.title, series: b.series, level: b.level, lexile: b.lexile } }); if (data?.info) { inf = data.info as Info; await supabase.from('book_summaries').update({ summary: { ...(s.summary as Sum), info: inf } }).eq('code', b.code); } } catch { /* 책 정보 없이 계속 */ }
+    }
+    setBusy(`『${b.title}』 컨텐츠를 만드는 중… ① Guide · Vocab · Quiz`);
     try {
       const a = await call<{ genre: string; theme: string; guide: { en: string; ko: string }; vocab: unknown[]; quiz: unknown[]; dropped?: { quote: number } }>('a');
       const genre = a.genre === 'Nonfiction' ? 'Nonfiction' : 'Fiction'; const kind = genre === 'Nonfiction' ? 'N' : 'F';
@@ -232,7 +238,7 @@ export function BookSummary() {
       setBusy(`『${b.title}』 컨텐츠를 만드는 중… ② WRT Report · SPK`);
       const c = await call<{ wr: unknown[]; ssent: unknown[]; sdlg: unknown[]; dropped?: { hint: number } }>('b');
       const content = { ...(row?.content ?? {}), guide: { video: old.guide?.video ?? '', en: a.guide.en, ko: a.guide.ko }, lists: { ...(old.lists ?? {}), vocab: a.vocab, quiz: a.quiz, wr: c.wr, ssent: c.ssent, sdlg: c.sdlg } };
-      const inf = (s.summary as Sum).info; const fill: Record<string, unknown> = { genre }; const filled: string[] = [`Genre ${genre}`];
+      const fill: Record<string, unknown> = { genre }; const filled: string[] = [`Genre ${genre}`];
       const put = (col: string, label: string, v: unknown) => { if (v && !(row as Record<string, unknown> | null)?.[col]) { fill[col] = v; filled.push(label); } };
       put('theme', 'Theme', a.theme); put('author', 'Author', inf?.author); put('publisher', 'Publisher', inf?.publisher); put('year', 'Year', /^\d{4}$/.test(inf?.year ?? '') ? +inf!.year : 0);
       const { error } = await supabase.from('catalog_books').update({ ...fill, content, updated_at: new Date().toISOString() }).eq('code', b.code);
