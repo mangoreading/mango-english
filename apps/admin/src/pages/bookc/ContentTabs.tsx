@@ -119,7 +119,7 @@ export function AudioTab({ files, code, onChange }: { files: AFile[]; code: stri
 
 /* ============================ 목록 탭 ============================ */
 const blank = (k: ListKey): Item => ({ ...(k === 'vocab' ? { word: '', pos: 'NOUN', meaning: '', def: '', syn: '', ex: '', exKo: '' } : k === 'quiz' ? { q: '', a: '', b: '', c: '', d: '', ans: 'a', exp: '', quote: '' }
-  : k === 'ssent' ? { sentence: '', meaning: '' } : k === 'wr' ? { type: 'main', sec: '', q: '', qKo: '', a: '', st: '', hint: '' } : { a: '', b: '' }) });
+  : k === 'ssent' ? { sentence: '', meaning: '' } : k === 'wr' ? { type: 'main', sec: '', q: '', qKo: '', a: '', aKo: '', st: '', hint: '' } : { a: '', b: '' }) });
 
 interface ListProps { k: ListKey; items: Item[]; onChange: (i: Item[]) => void; edit: boolean; genre?: string; level?: string }
 
@@ -174,11 +174,11 @@ export function ListTab({ k, items, onChange, edit, genre = 'Fiction', level = '
     <div className="ct-row ct-card ct-wrc" key={i} {...drag.row(n)}><div className="ct-ch">{rowTools(n, i)}<b>{n + 1}</b></div>
       {ed(i) ? <>
         {F(i, 'q', '질문(영어)  예: What did you learn from the story?')}{F(i, 'qKo', '질문(한글)  예: 이야기에서 무엇을 배웠나요?')}
-        {F(i, 'st', 'Sentence Starter  예: I learned that _________')}{F(i, 'a', '답변(Full sentence)  예: I learned that about diligence', true)}
+        {F(i, 'st', 'Sentence Starter  예: I learned that _________')}{F(i, 'a', '답변(Full sentence)  예: I learned that about diligence', true)}{F(i, 'aKo', '답변 한글 해석  예: 나는 성실함에 대해 배웠어요')}
         {F(i, 'hint', 'Hint  예: diligence / believe / fun  (3~4개, / 로 구분)')}
         {hints.length > 0 && (hints.length < 3 || hints.length > 4) && <div className="hint bad">Hint {hints.length}개 (3~4개 권장)</div>}</>
       : full || open.has(i)
-        ? <div className="ct-wrv" onClick={() => !full && toggle(i)} style={{ cursor: full ? 'default' : 'pointer' }}><div>{it.q}</div><div>{it.qKo}</div><div>{it.st}</div><div>{it.a}</div><div>{hints.length ? hints.join(' / ') : 'hint 없음'}</div></div>
+        ? <div className="ct-wrv" onClick={() => !full && toggle(i)} style={{ cursor: full ? 'default' : 'pointer' }}><div>{it.q}</div><div>{it.qKo}</div><div>{it.st}</div><div>{it.a}</div><div>{it.aKo}</div><div>{hints.length ? hints.join(' / ') : 'hint 없음'}</div></div>
         : <div className="ct-wrv ct-wrs" onClick={() => toggle(i)}><div><b>Q.</b> {it.q}</div><div><b>A.</b> {it.a}</div></div>}</div>); });
   else body = <table className="ct-tb"><thead><tr><th /><th>No.</th><th>A : AI Tutor</th><th>B : 학생</th></tr></thead><tbody>
     {vis.map(({ it, i }, n) => <tr className="ct-row" key={i} {...drag.row(n)}><td className="ct-tg">{rowTools(n, i)}</td><td>{n + 1}</td><td>{ed(i) ? F(i, 'a', '', true) : it.a}</td><td>{ed(i) ? F(i, 'b', '', true) : it.b}</td></tr>)}</tbody></table>;

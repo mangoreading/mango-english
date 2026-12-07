@@ -70,13 +70,15 @@ const TASK_B = `You also receive WRITING QUESTION BANK: standard questions for t
 
 Produce these keys:
 {
- "wr": [{"sec": "WR01", "q": "", "qKo": "", "a": "", "st": "", "hint": ["", "", ""]}],
+ "wr": [{"sec": "WR01", "q": "", "qKo": "", "a": "", "aKo": "", "st": "", "hint": ["", "", ""]}],
  "sdlg": [{"a": "", "b": ""}],
  "ssent": [{"sentence": "", "meaning": ""}]
 }
 
 WR (writing: question / model answer / sentence starter / hint) - exactly COUNTS.wr sets, in this order of sections with COUNTS.wr_per_section sets each: WR01, WR02, WR03, WR04, WR05.
 - Pick questions from the bank (you may lightly adapt a question to name the book's character or topic, adapting the Korean too). Questions are short and open-ended, about the real content of the book.
+- "aKo": natural Korean translation of the full-sentence answer "a" (simple 해요체; keep character names consistent with Rule 3, and translate only what the English says).
+COVERAGE: the WR sets together must cover the whole book. WR02 names the main character AND the setting or the key supporting characters; WR03 covers every key turning point in order (problem, the main attempts or characters met, the key clue or turning point, and HOW the problem ends, not only that it ended); WR04 gives the favorite part AND a reason that explains it (not a vague word like "smart" or "nice"); WR05 gives a lesson or opinion that follows from the story.
 THE ANSWERS MUST FORM ONE BOOK REPORT: when a student reads all "a" answers in order they must read as one coherent, connected, specific model report: Introduction -> Plot -> Theme -> Opinion -> Conclusion.
  - Introduce the book and its topic first; then the main character by name with a concrete trait or situation; then the story as a clear sequence beginning -> problem/middle events -> ending (WR03 answers follow the story order and use connectors: At first, Then, Because of this, After that, Finally, In the end; Nonfiction: First, Also, For example, This is because, Overall). Use the name first and he/she/they/it afterwards. Keep names and facts identical in all answers.
  - Be specific and concrete: real names, objects, actions and places from the book, never "something" or "many things". Each WR03 answer carries one distinct important event (who did what and why). Opinion answers give a reason (because ...). WR04/WR05 refer back to events or characters already mentioned, and the last answer closes the report (what I learned / would I recommend, with a reason).
@@ -154,7 +156,7 @@ Deno.serve(async (req) => {
     const j = lastJson(await claude(key, { max_tokens: 12000, system: SYS_B, messages: [{ role: 'user', content: user }] }));
     const wr = arr(j.wr).map((o) => {
       let hint = (Array.isArray(o.hint) ? o.hint : String(o.hint ?? '').split('/')).map((x) => str(x)).filter(Boolean).slice(0, 4);
-      return { type: 'main', sec: /^WR0[1-5]$/.test(str(o.sec)) ? str(o.sec) : '', q: str(o.q), qKo: str(o.qKo), a: str(o.a), st: str(o.st), hint: hint.join(' / '), _n: hint.length };
+      return { type: 'main', sec: /^WR0[1-5]$/.test(str(o.sec)) ? str(o.sec) : '', q: str(o.q), qKo: str(o.qKo), a: str(o.a), aKo: str(o.aKo), st: str(o.st), hint: hint.join(' / '), _n: hint.length };
     }).filter((o) => o.q && o.a && o.st.includes('____'));
     const sdlg = arr(j.sdlg).map((o) => ({ a: str(o.a), b: str(o.b) })).filter((o) => o.a && o.b);
     const bset = new Set(sdlg.map((x) => norm(x.b))); // SPK Sentence 는 대화문 속 학생(B) 문장에서만 고른다
