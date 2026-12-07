@@ -81,7 +81,7 @@ const DEMO: BookRow[] = [
   { code: '1A-00-18', title: 'Going to the Firehouse', series: 'I Can Read (My First)', level: '1-A', lexile: 310 },
 ];
 
-async function fnError(error: unknown): Promise<string> { let msg = (error as Error).message; try { const j = await (error as unknown as { context: Response }).context.json(); msg = j.error ?? msg; } catch { /* 그대로 */ } return msg; }
+async function fnError(error: unknown): Promise<string> { let msg = (error as Error).message; try { const j = await (error as unknown as { context: Response }).context.json(); msg = j.error ?? msg; } catch { /* 그대로 */ } if (/non-2xx|Failed to send|Failed to fetch/i.test(msg)) msg = '서버가 시간 안에 끝내지 못했어요(응답 시간 초과). 잠시 뒤 다시 눌러 주세요. 계속되면 항목을 나누어(예: Guide·Vocab·Quiz만, 그다음 WRT·SPK만) 생성해 보세요'; return msg; }
 
 export function BookSummary() {
   const [books, setBooks] = useState<BookRow[]>([]); const [meta, setMeta] = useState<Record<string, Meta>>({}); const [offline, setOffline] = useState(false);

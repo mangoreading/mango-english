@@ -120,12 +120,13 @@ SSENT (speaking key sentences) - exactly COUNTS.ssent items
 
 const DEFAULTS = { 'content.common': COMMON, 'content.a': TASK_A, 'content.b': TASK_B };
 
-let lastStop = ''; let lastLen = 0;
+let lastStop = ''; let lastLen = 0; let reqStart = Date.now();
+const elapsed = () => Date.now() - reqStart; // 서버 제한(약 150초)을 넘기지 않도록 재시도 전에 경과 시간을 본다
 async function claude(key: string, body: Record<string, unknown>): Promise<string> {
   // 일시적인 오류(429 · 5xx · 529 과부하)는 잠깐 쉬었다가 두 번까지 다시 시도한다
   let last = '';
   for (let t = 0; t < 3; t++) {
-    if (t) await new Promise((r) => setTimeout(r, t * 3000));
+    if (t) { if (elapsed() > 60000) break; await new Promise((r) => setTimeout(r, t * 3000)); }
     let r: Response;
     try { r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, body: JSON.stringify({ model: MODEL, ...body }) }); }
     catch (e) { last = '네트워크 오류 ' + (e as Error).message; continue; }
@@ -139,7 +140,7 @@ const lastJson = (s: string) => { const all = [...s.matchAll(/\{[\s\S]*\}/g)]; c
 /** AI 답을 받아 JSON 으로 읽는다. 읽지 못하면(중간에 끊김·형식 오류) 한 번 더 시도한다 */
 async function askJson(key: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
   let err: unknown;
-  for (let t = 0; t < 2; t++) { try { return lastJson(await claude(key, body)); } catch (e) { err = e; if ((e as { status?: number }).status === 502 && /AI 응답 오류|네트워크/.test((e as Error).message)) break; } }
+  for (let t = 0; t < 2; t++) { if (t && elapsed() > 70000) break; try { return lastJson(await claude(key, body)); } catch (e) { err = e; if ((e as { status?: number }).status === 502 && /AI 응답 오류|네트워크/.test((e as Error).message)) break; } }
   throw Object.assign(new Error(`AI 답을 읽지 못했어요(${lastStop || '알 수 없음'}, ${lastLen}자). 잠시 후 다시 눌러 주세요`), { status: 502, cause: err });
 }
 const str = (x: unknown) => (typeof x === 'string' ? x.trim() : '');
@@ -147,6 +148,7 @@ const arr = (x: unknown): Record<string, unknown>[] => (Array.isArray(x) ? x.fil
 const norm = (s: string) => s.toLowerCase().replace(/[“”"’']/g, "'").replace(/\s+/g, ' ').trim();
 
 Deno.serve(async (req) => {
+  reqStart = Date.now();
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   try {
     const url = Deno.env.get('SUPABASE_URL')!;
