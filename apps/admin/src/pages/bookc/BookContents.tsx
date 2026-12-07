@@ -11,17 +11,17 @@ interface Book {
   guide: Guide; audio: { files: AFile[] };
   lists: Record<ListKey, Item[]>;
 }
-type TabKey = 'info' | 'guide' | 'vocab' | 'audio' | 'quiz' | 'wsent' | 'wq' | 'wrpt' | 'ssent' | 'sdlg';
-const TABS: [TabKey, string][] = [['info', 'Info'], ['guide', 'Guide'], ['vocab', 'Vocab'], ['audio', 'Book음원'], ['quiz', 'Quiz'], ['wsent', 'WRT Sentence'], ['wq', 'WRT Question'], ['wrpt', 'WRT Book RPT'], ['ssent', 'SPK Sentence'], ['sdlg', 'SPK 대화문']];
+type TabKey = 'info' | 'guide' | 'vocab' | 'audio' | 'quiz' | 'wr' | 'ssent' | 'sdlg';
+const TABS: [TabKey, string][] = [['info', 'Info'], ['guide', 'Guide'], ['vocab', 'Vocab'], ['audio', 'Book음원'], ['quiz', 'Quiz'], ['wr', 'WRT Report'], ['ssent', 'SPK Sentence'], ['sdlg', 'SPK 대화문']];
 /** 목록 컬럼: dot = 등록 여부(●/○), 그 밖에는 등록된 개수 한 개 */
-const COLS: [TabKey, string, boolean][] = [['info', 'Info', true], ['guide', 'Guide', true], ['vocab', 'Vocab.', false], ['audio', '음원', true], ['quiz', 'Quiz', false], ['wsent', 'WRT Sentence', false], ['wq', 'WRT Question', false], ['wrpt', 'WRT Book RPT', false], ['ssent', 'SPK Sentence', false], ['sdlg', 'SPK 대화문', false]];
+const COLS: [TabKey, string, boolean][] = [['info', 'Info', true], ['guide', 'Guide', true], ['vocab', 'Vocab.', false], ['audio', '음원', true], ['quiz', 'Quiz', false], ['wr', 'WRT Report', false], ['ssent', 'SPK Sentence', false], ['sdlg', 'SPK 대화문', false]];
 /** 목록 머리글: 길면 두 줄로 */
-const HEAD2: Partial<Record<TabKey, [string, string]>> = { wsent: ['WRT', 'Sentence'], wq: ['WRT', 'Question'], wrpt: ['WRT', 'Book RPT'], ssent: ['SPK', 'Sentence'], sdlg: ['SPK', '대화문'] };
+const HEAD2: Partial<Record<TabKey, [string, string]>> = { wr: ['WRT', 'Report'], ssent: ['SPK', 'Sentence'], sdlg: ['SPK', '대화문'] };
 const LEVELS = ['PRE', '1-A', '1-B', '1-C', '1-D', '2-A', '2-B', '2-C', '2-D', '3-A', '3-B', '3-C', '3-D', '4-A', '4-B', '4-C', '4-D', '5-A', '5-B', '5-C', '5-D'];
 const KEY = 'mango-english-bookcontents-v1';
 const today = () => { const d = new Date(); return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`; };
 const SIR = 'Step Into Reading (2)', ICR = 'I Can Read (My First)';
-const emptyLists = (): Record<ListKey, Item[]> => ({ vocab: [], quiz: [], wsent: [], wq: [], wrpt: [], ssent: [], sdlg: [] });
+const emptyLists = (): Record<ListKey, Item[]> => ({ vocab: [], quiz: [], wr: [], ssent: [], sdlg: [] });
 const blankBook = (level = '1-A'): Book => ({ code: '', title: '', series: '', img: '', genre: 'Fiction', theme: '', author: '', publisher: '', level, ar: 0, lexile: 0, pages: 0, year: 0, use: true, reg: today(), updated: '', guide: { video: '', en: '', ko: '' }, audio: { files: [] }, lists: emptyLists() });
 const hasInfo = (b: Book) => !!(b.title && b.series && b.theme);
 const hasGuide = (b: Book) => !!(b.guide.video || b.guide.en || b.guide.ko);
@@ -47,14 +47,14 @@ function seed(): Book[] {
       b.audio = { files: [{ name: '(예시) 001', url: '', sec: 24 }, { name: '(예시) 002', url: '', sec: 30 }] };
       const n = (k: ListKey, c: number, f: (j: number) => Item) => { b.lists[k] = Array.from({ length: c }, (_, j) => f(j + 1)); };
       n('vocab', 7 + (i % 3), (j) => ({ word: `(예시) word ${j}`, pos: 'NOUN', meaning: '(예시) 뜻', def: '', syn: '', ex: '', exKo: '' })); n('quiz', 5, (j) => ({ q: `(예시) 문제 ${j}`, a: '', b: '', c: '', d: '', ans: 'a', exp: '', quote: '' }));
-      n('wsent', 5, (j) => ({ sentence: `(예시) 문장 ${j}`, meaning: '' })); n('wq', 5, (j) => ({ type: 'main', q: `(예시) 질문 ${j}`, a: '' })); n('wrpt', 5, (j) => ({ text: `(예시) 문장 ${j}` }));
+      n('wr', 5, (j) => ({ sec: '', q: `(예시) 질문 ${j}`, qKo: '', a: '', st: '', hint: '' }));
       n('ssent', 5, (j) => ({ sentence: `(예시) 문장 ${j}`, meaning: '' })); n('sdlg', 7, (j) => ({ a: `(예시) 질문 ${j}`, b: '(예시) 대답' }));
     }
     return b;
   });
 }
 /** 예전에 저장된 모양(guide·audio·목록 항목)을 새 모양으로 바꾼다 */
-const normLists = (l: Partial<Record<ListKey, Item[]>> | undefined) => Object.fromEntries(LIST_KEYS.map((k) => [k, (l?.[k] ?? []).map((it) => migrate(k, it))])) as Record<ListKey, Item[]>;
+const normLists = (l: Partial<Record<ListKey, Item[]>> | undefined) => Object.fromEntries(LIST_KEYS.map((k) => [k, (l?.[k] ?? (k === 'wr' ? (l as Record<string, Item[]> | undefined)?.wq : undefined) ?? []).map((it) => migrate(k, it))])) as Record<ListKey, Item[]>;
 const normBook = (b: Book): Book => ({ ...b, guide: migrateGuide(b.guide as never), audio: migrateAudio(b.audio as never), lists: normLists(b.lists) });
 function load(): { books: Book[]; series: string[] } {
   try { const j = JSON.parse(localStorage.getItem(KEY) ?? 'null'); if (j?.books) return { ...j, books: j.books.map(normBook) }; } catch { /* 읽지 못하면 예시로 시작 */ }
