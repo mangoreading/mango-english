@@ -16,7 +16,7 @@ export function migrate(k: ListKey, it: Item): Item {
   const o = { ...it };
   if (k === 'vocab' && o.ex === undefined && o.example !== undefined) { o.ex = o.example; delete o.example; }
   if (k === 'quiz' && /^[1-4]$/.test(o.ans ?? '')) o.ans = ABCD[+o.ans - 1];
-  if (k === 'wr') { if (o.a === undefined && o.sample !== undefined) { o.a = o.sample; delete o.sample; } delete o.type; if (o.hint === undefined) o.hint = ''; }
+  if (k === 'wr') { if (o.a === undefined && o.sample !== undefined) { o.a = o.sample; delete o.sample; } if (!o.type) o.type = 'main'; if (o.hint === undefined) o.hint = ''; }
   if (k === 'sdlg' && o.a === undefined) { const L = (o.lines ?? '').split('\n'); o.a = (L.find((x) => /^A\s*:/.test(x)) ?? '').replace(/^A\s*:\s*/, ''); o.b = (L.find((x) => /^B\s*:/.test(x)) ?? '').replace(/^B\s*:\s*/, ''); delete o.title; delete o.lines; }
   return o;
 }
@@ -119,7 +119,7 @@ export function AudioTab({ files, code, onChange }: { files: AFile[]; code: stri
 
 /* ============================ 목록 탭 ============================ */
 const blank = (k: ListKey): Item => ({ ...(k === 'vocab' ? { word: '', pos: 'NOUN', meaning: '', def: '', syn: '', ex: '', exKo: '' } : k === 'quiz' ? { q: '', a: '', b: '', c: '', d: '', ans: 'a', exp: '', quote: '' }
-  : k === 'ssent' ? { sentence: '', meaning: '' } : k === 'wr' ? { sec: '', q: '', qKo: '', a: '', st: '', hint: '' } : { a: '', b: '' }) });
+  : k === 'ssent' ? { sentence: '', meaning: '' } : k === 'wr' ? { type: 'main', sec: '', q: '', qKo: '', a: '', st: '', hint: '' } : { a: '', b: '' }) });
 
 interface ListProps { k: ListKey; items: Item[]; onChange: (i: Item[]) => void; edit: boolean; genre?: string; level?: string }
 
@@ -128,8 +128,8 @@ function WrBank({ items, onChange, genre, level }: { items: Item[]; onChange: (i
   const kind: Kind = genre === 'Nonfiction' ? 'N' : 'F'; const tier = tierOf(level); const [sec, setSec] = useState('WR01');
   const qs = WR_QUESTIONS.filter((x) => x[0] === kind && x[1] === sec && x[2] === tier); const sts = WR_STARTERS.filter((x) => x[0] === kind && x[1] === sec && x[2] === tier);
   const used = new Set(items.map((x) => x.q));
-  const add = (q: string, qKo: string, st = '') => onChange([...items, { sec, q, qKo, st, a: '', hint: '' }]);
-  const all = () => onChange([...items, ...WR_SECTIONS.flatMap((s) => WR_QUESTIONS.filter((x) => x[0] === kind && x[1] === s.id && x[2] === tier && !used.has(x[4])).slice(0, 1).map((x) => ({ sec: s.id, q: x[4], qKo: x[5], st: WR_STARTERS.find((y) => y[0] === kind && y[1] === s.id && y[2] === tier)?.[3] ?? '', a: '', hint: '' })))]);
+  const add = (q: string, qKo: string, st = '') => onChange([...items, { type: 'main', sec, q, qKo, st, a: '', hint: '' }]);
+  const all = () => onChange([...items, ...WR_SECTIONS.flatMap((s) => WR_QUESTIONS.filter((x) => x[0] === kind && x[1] === s.id && x[2] === tier && !used.has(x[4])).slice(0, 1).map((x) => ({ type: 'main', sec: s.id, q: x[4], qKo: x[5], st: WR_STARTERS.find((y) => y[0] === kind && y[1] === s.id && y[2] === tier)?.[3] ?? '', a: '', hint: '' })))]);
   return (
     <div className="ct-bank"><div className="ct-bh"><b>표준 은행</b><span className="muted">{kind === 'N' ? 'Nonfiction' : 'Fiction'} · {level || '-'} → {({ B: 'Beginner', I: 'Intermediate', A: 'Advanced' })[tier]}</span><span style={{ flex: 1 }} />
       <button type="button" className="btn-gray bc-sm" onClick={all}>섹션별 1개씩 담기</button></div>
@@ -169,14 +169,19 @@ export function ListTab({ k, items, onChange, edit, genre = 'Fiction', level = '
       {(full || open.has(i)) && <div className="ct-qb">{ABCD.map((c) => it[c] ? <div key={c} className={(it.ans || 'a') === c ? 'ok' : ''}>{c}. {it[c]}</div> : null)}{it.exp && <div className="ct-s">해설: {it.exp}</div>}{it.quote && <div className="ct-s q">인용: “{it.quote}”</div>}</div>}</div>));
   else if (k === 'ssent') body = <table className="ct-tb"><thead><tr><th /><th>No.</th><th>Sentence (Read aloud)</th><th>한글 번역</th></tr></thead><tbody>
     {vis.map(({ it, i }, n) => <tr className="ct-row" key={i} {...drag.row(n)}><td className="ct-tg">{rowTools(n, i)}</td><td>{n + 1}</td><td>{edit ? F(i, 'sentence', '', true) : it.sentence}</td><td>{edit ? F(i, 'meaning', '', true) : it.meaning}</td></tr>)}</tbody></table>;
-  else if (k === 'wr') body = <table className="ct-tb ct-wr"><thead><tr><th /><th>No.</th><th>섹션</th><th>질문 (영어 / 한글)</th><th>답변 (Full sentence)</th><th>Sentence Starter</th><th>Hint (3~4개)</th></tr></thead><tbody>
-    {vis.map(({ it, i }, n) => { const sl = WR_SECTIONS.findIndex((x) => x.id === it.sec); const sts = WR_STARTERS.filter((x) => x[0] === (genre === 'Nonfiction' ? 'N' : 'F') && x[1] === it.sec && x[2] === tierOf(level)).map((x) => x[3]); const hints = (it.hint ?? '').split('\n').filter((x) => x.trim()); return (
-      <tr className="ct-row" key={i} {...drag.row(n)}><td className="ct-tg">{rowTools(n, i)}</td><td>{n + 1}</td>
-      <td>{edit ? <select className="ct-in" value={it.sec ?? ''} onChange={(e) => set(i, 'sec', e.target.value)}><option value="">-</option>{WR_SECTIONS.map((x, j) => <option key={x.id} value={x.id}>{j + 1}. {genre === 'Nonfiction' ? x.koN : x.ko}</option>)}</select> : (sl >= 0 ? `${sl + 1}. ${genre === 'Nonfiction' ? WR_SECTIONS[sl].koN : WR_SECTIONS[sl].ko}` : '-')}</td>
-      <td className="l">{edit ? <>{F(i, 'q', '질문(영어)', true)}{F(i, 'qKo', '질문(한글)', true)}</> : <><div>{it.q}</div><div className="ct-s">{it.qKo}</div></>}</td>
-      <td className="l">{edit ? F(i, 'a', 'Full sentence 형식의 예시 답변', true) : <div className="ct-ans">{it.a}</div>}<div className="ct-s">{sentCount(it.a ?? '')}문장</div></td>
-      <td className="l">{edit ? <><input className="ct-in" list={`st${i}`} placeholder="예: I like ____ because ____." value={it.st ?? ''} onChange={(e) => set(i, 'st', e.target.value)} /><datalist id={`st${i}`}>{sts.map((x) => <option key={x} value={x} />)}</datalist></> : <div className="ct-st">{it.st}</div>}</td>
-      <td className="l">{edit ? F(i, 'hint', '한 줄에 하나씩 (3~4개)', true) : hints.map((h, j) => <div key={j} className="ct-s">• {h}</div>)}{(hints.length < 3 || hints.length > 4) && (it.hint ?? '').trim() ? <div className="hint bad">{hints.length}개 (3~4개 권장)</div> : null}</td></tr>); })}</tbody></table>;
+  else if (k === 'wr') body = <table className="ct-tb ct-wr"><thead><tr><th /><th>type</th><th>No.</th><th>Question / Answer</th><th>lines</th></tr></thead><tbody>
+    {vis.map(({ it, i }, n) => { const sl = WR_SECTIONS.findIndex((x) => x.id === it.sec); const secName = sl >= 0 ? `${sl + 1}. ${genre === 'Nonfiction' ? WR_SECTIONS[sl].koN : WR_SECTIONS[sl].ko}` : ''; const sts = WR_STARTERS.filter((x) => x[0] === (genre === 'Nonfiction' ? 'N' : 'F') && x[1] === it.sec && x[2] === tierOf(level)).map((x) => x[3]); const hints = (it.hint ?? '').split('\n').filter((x) => x.trim()); return (
+      <tr className="ct-row" key={i} {...drag.row(n)}><td className="ct-tg">{rowTools(n, i)}</td>
+      <td>{edit ? <select className="ct-in" value={it.type || 'main'} onChange={(e) => set(i, 'type', e.target.value)}><option>main</option><option>sub</option></select> : <span className={`ct-badge ${it.type === 'sub' ? 'sub' : ''}`}>{it.type === 'sub' ? 'sub' : 'main'}</span>}</td>
+      <td>{typeNo(n)}</td>
+      <td className="l">{edit ? <>
+        <select className="ct-in" value={it.sec ?? ''} onChange={(e) => set(i, 'sec', e.target.value)}><option value="">섹션 선택</option>{WR_SECTIONS.map((x, j) => <option key={x.id} value={x.id}>{j + 1}. {genre === 'Nonfiction' ? x.koN : x.ko}</option>)}</select>
+        {F(i, 'q', '질문(영어)')}{F(i, 'qKo', '질문(한글)')}{F(i, 'a', '답변 — Full sentence 형식의 Reference', true)}
+        <input className="ct-in" list={`st${i}`} placeholder="Sentence Starter (예: I like ____ because ____.)" value={it.st ?? ''} onChange={(e) => set(i, 'st', e.target.value)} /><datalist id={`st${i}`}>{sts.map((x) => <option key={x} value={x} />)}</datalist>
+        {F(i, 'hint', 'Hint — 한 줄에 하나씩 (3~4개)', true)}</>
+        : <>{secName && <div className="ct-s">{secName}</div>}<div>{it.q}</div><div className="ct-s">{it.qKo}</div><div className="ct-ans">{it.a}</div>{it.st && <div className="ct-st">{it.st}</div>}{hints.length > 0 && <div className="ct-s">Hint: {hints.join(' / ')}</div>}</>}
+        {edit && (it.hint ?? '').trim() && (hints.length < 3 || hints.length > 4) ? <div className="hint bad">Hint {hints.length}개 (3~4개 권장)</div> : null}</td>
+      <td>{sentCount(it.a ?? '')}</td></tr>); })}</tbody></table>;
   else body = <table className="ct-tb"><thead><tr><th /><th>No.</th><th>A : AI Tutor</th><th>B : 학생</th></tr></thead><tbody>
     {vis.map(({ it, i }, n) => <tr className="ct-row" key={i} {...drag.row(n)}><td className="ct-tg">{rowTools(n, i)}</td><td>{n + 1}</td><td>{edit ? F(i, 'a', '', true) : it.a}</td><td>{edit ? F(i, 'b', '', true) : it.b}</td></tr>)}</tbody></table>;
 
