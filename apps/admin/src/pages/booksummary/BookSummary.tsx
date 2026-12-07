@@ -8,7 +8,7 @@ import { audioToText, usedModels, fallbackNotes, type AudioCheck } from './audio
  *  학습 컨텐츠(Book/컨텐츠)를 뽑기 전에 원문과 요약을 먼저 확보해 두는 사전 작업이다. 저장: Supabase(book_summaries). */
 interface Char { name: string; role: 'main' | 'supporting'; desc: string }
 interface Place { name: string; desc: string }
-interface Info { title: string; author: string; illustrator: string; year: string; publisher: string; series: string; seriesOrder: string; readingLevel: string; note: string; sources: { title: string; url: string }[] }
+interface Info { title: string; author: string; illustrator: string; year: string; publisher: string; series: string; seriesOrder: string; readingLevel: string; pages?: string; note: string; sources: { title: string; url: string }[] }
 interface Report { checked: number; verdict: string; fixed: { at: string; was: string; now: string; why: string }[]; removed: { at: string; was: string; why: string }[]; added: { at: string; now: string; why: string }[]; skipped: number }
 /** 근거 줄 번호: 모든 항목 끝에 [L12] 처럼 붙는다(Book Text의 줄 번호 = 비어 있지 않은 줄의 순서) */
 interface Sum { overview: string; characters: Char[]; relations: string[]; plot: { beginning: string; middle: string; end: string }; events: string[]; problem: { problem: string; attempts: string[]; solution: string }; clues: string[]; settings: Place[]; themes: string[]; details: string[]; quotes: string[]; vocab: string[]; patterns: string[]; textIssues: string[]; info?: Info; report?: Report }
@@ -226,9 +226,9 @@ export function BookSummary() {
     const call = async <T,>(part: 'a' | 'b'): Promise<T> => { const { data, error } = await supabase.functions.invoke('book-content', { body: { ...base, part } }); if (error) throw new Error(await fnError(error)); return data as T; };
     setGenCode(b.code);
     let inf = (s.summary as Sum).info; // 책 정보(저자·출판사·연도)가 아직 없으면 먼저 웹에서 확인해 요약에 저장해 둔다
-    if (!inf?.author && !inf?.publisher && !inf?.year) {
+    if (!inf?.author || !inf?.publisher || !inf?.year || !inf?.pages) {
       setBusy(`『${b.title}』 책 정보를 웹에서 확인하는 중…`);
-      try { const { data } = await supabase.functions.invoke('book-summary', { body: { mode: 'info', title: b.title, series: b.series, level: b.level, lexile: b.lexile } }); if (data?.info) { inf = data.info as Info; await supabase.from('book_summaries').update({ summary: { ...(s.summary as Sum), info: inf } }).eq('code', b.code); } } catch { /* 책 정보 없이 계속 */ }
+      try { const { data } = await supabase.functions.invoke('book-summary', { body: { mode: 'info', title: b.title, series: b.series, level: b.level, lexile: b.lexile } }); if (data?.info) { const n = data.info as Info; const o = (inf ?? {}) as Partial<Info>; inf = { ...n, ...Object.fromEntries(Object.entries(o).filter(([, v]) => v)) } as Info; await supabase.from('book_summaries').update({ summary: { ...(s.summary as Sum), info: inf } }).eq('code', b.code); } } catch { /* 책 정보 없이 계속 */ }
     }
     setBusy(`『${b.title}』 컨텐츠를 만드는 중… ① Guide · Vocab · Quiz`);
     try {
@@ -240,7 +240,7 @@ export function BookSummary() {
       const content = { ...(row?.content ?? {}), guide: { video: old.guide?.video ?? '', en: a.guide.en, ko: a.guide.ko }, lists: { ...(old.lists ?? {}), vocab: a.vocab, quiz: a.quiz, wr: c.wr, ssent: c.ssent, sdlg: c.sdlg } };
       const fill: Record<string, unknown> = { genre }; const filled: string[] = [`Genre ${genre}`];
       const put = (col: string, label: string, v: unknown) => { if (v && !(row as Record<string, unknown> | null)?.[col]) { fill[col] = v; filled.push(label); } };
-      put('theme', 'Theme', a.theme); put('author', 'Author', inf?.author); put('publisher', 'Publisher', inf?.publisher); put('year', 'Year', /^\d{4}$/.test(inf?.year ?? '') ? +inf!.year : 0);
+      put('theme', 'Theme', a.theme); put('author', 'Author', inf?.author); put('publisher', 'Publisher', inf?.publisher); put('pages', 'Pages', /^\d{1,4}$/.test(inf?.pages ?? '') ? +inf!.pages! : 0); put('year', 'Year', /^\d{4}$/.test(inf?.year ?? '') ? +inf!.year : 0);
       const { error } = await supabase.from('catalog_books').update({ ...fill, content, updated_at: new Date().toISOString() }).eq('code', b.code);
       if (error) throw new Error(error.message);
       setDone((d) => new Set(d).add(b.code));
@@ -313,7 +313,7 @@ export function BookSummary() {
               <h4>Confidence</h4>
               {e ? <select value={editConf} onChange={(ev) => setEditConf(ev.target.value as Conf)}><option value="">-</option><option>HIGH</option><option>MEDIUM</option><option>LOW</option></select> : conf ? <span className={`bs-conf ${conf}`}>{conf}</span> : <span className="muted">-</span>}
               {shown.info && <><h4>Book Info <small className="muted">웹에서 확인한 책 정보 · 줄거리에는 쓰지 않아요</small></h4><div className="bs-info">
-                {([['제목', shown.info.title], ['저자', shown.info.author], ['삽화', shown.info.illustrator], ['출간', shown.info.year], ['출판사', shown.info.publisher], ['시리즈', [shown.info.series, shown.info.seriesOrder].filter(Boolean).join(' · ')], ['레벨', shown.info.readingLevel]] as const).filter(([, v]) => v).map(([k, v]) => <div key={k}><span>{k}</span>{v}</div>)}
+                {([['제목', shown.info.title], ['저자', shown.info.author], ['삽화', shown.info.illustrator], ['출간', shown.info.year], ['출판사', shown.info.publisher], ['시리즈', [shown.info.series, shown.info.seriesOrder].filter(Boolean).join(' · ')], ['레벨', shown.info.readingLevel], ['쪽수', shown.info.pages ?? '']] as const).filter(([, v]) => v).map(([k, v]) => <div key={k}><span>{k}</span>{v}</div>)}
                 {shown.info.note && <div className="note">{shown.info.note}</div>}
                 {shown.info.sources.length > 0 && <div className="src">{shown.info.sources.map((x, i) => <a key={i} href={x.url} target="_blank" rel="noreferrer noopener">{x.title || x.url}</a>)}</div>}</div></>}
               <h4>Book Overview</h4>{e ? <textarea rows={6} value={e.overview} onChange={(ev) => setEdit({ ...e, overview: ev.target.value })} /> : <p>{shown.overview ? <Ev s={shown.overview} go={go} /> : <span className="muted">-</span>}</p>}
