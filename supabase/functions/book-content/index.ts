@@ -137,7 +137,7 @@ Deno.serve(async (req) => {
     const genre = b.genre === 'Nonfiction' ? 'Nonfiction' : 'Fiction';
     const head = `Title: ${str(b.title).slice(0, 200)}\nSeries: ${str(b.series).slice(0, 200)}\nLevel: ${str(b.level)}  Lexile: ${Number(b.lexile) > 0 ? Number(b.lexile) + 'L' : 'not given'}  Tier: ${tier}  Genre: ${genre}`;
     // 레벨 구간별 생성 개수(프롬프트의 COUNTS)
-    const C = { B: { vocab: 15, quiz: 10, per: [1, 2, 4, 2, 1], rounds: 10, ssent: 10 }, I: { vocab: 18, quiz: 12, per: [1, 2, 5, 2, 2], rounds: 12, ssent: 10 }, A: { vocab: 20, quiz: 14, per: [2, 3, 5, 2, 2], rounds: 14, ssent: 12 } }[tier as 'B' | 'I' | 'A'];
+    const C = { B: { vocab: 15, quiz: 10, per: [1, 1, 3, 1, 1], rounds: 10, ssent: 10 }, I: { vocab: 18, quiz: 12, per: [1, 2, 5, 2, 2], rounds: 12, ssent: 10 }, A: { vocab: 20, quiz: 14, per: [2, 3, 5, 2, 2], rounds: 14, ssent: 12 } }[tier as 'B' | 'I' | 'A'];
     const counts = part === 'a' ? { vocab: C.vocab, quiz: C.quiz } : { wr: C.per.reduce((x, y) => x + y, 0), wr_per_section: { WR01: C.per[0], WR02: C.per[1], WR03: C.per[2], WR04: C.per[3], WR05: C.per[4] }, rounds: C.rounds, ssent: C.ssent };
     const lines = L.map((s, i) => `[${i + 1}] ${s}`).join('\n');
     const textNorm = norm(L.join(' '));
