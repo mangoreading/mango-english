@@ -121,12 +121,26 @@ SSENT (speaking key sentences) - exactly COUNTS.ssent items
 const DEFAULTS = { 'content.common': COMMON, 'content.a': TASK_A, 'content.b': TASK_B };
 
 async function claude(key: string, body: Record<string, unknown>): Promise<string> {
-  const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, body: JSON.stringify({ model: MODEL, ...body }) });
-  if (!r.ok) throw Object.assign(new Error('AI 응답 오류 ' + r.status + ' ' + (await r.text()).slice(0, 300)), { status: 502 });
-  const d = await r.json();
-  return (d.content ?? []).filter((c: { type?: string }) => c.type === 'text').map((c: { text?: string }) => c.text ?? '').join('\n').trim();
+  // 일시적인 오류(429 · 5xx · 529 과부하)는 잠깐 쉬었다가 두 번까지 다시 시도한다
+  let last = '';
+  for (let t = 0; t < 3; t++) {
+    if (t) await new Promise((r) => setTimeout(r, t * 3000));
+    let r: Response;
+    try { r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, body: JSON.stringify({ model: MODEL, ...body }) }); }
+    catch (e) { last = '네트워크 오류 ' + (e as Error).message; continue; }
+    if (r.ok) { const d = await r.json(); return (d.content ?? []).filter((c: { type?: string }) => c.type === 'text').map((c: { text?: string }) => c.text ?? '').join('\n').trim(); }
+    last = 'AI 응답 오류 ' + r.status + ' ' + (await r.text()).slice(0, 300);
+    if (!(r.status === 429 || r.status === 529 || r.status >= 500)) break;
+  }
+  throw Object.assign(new Error(last), { status: 502 });
 }
 const lastJson = (s: string) => { const all = [...s.matchAll(/\{[\s\S]*\}/g)]; const m = all.length ? all[all.length - 1][0] : ''; if (!m) throw Object.assign(new Error('AI 답을 읽지 못했어요'), { status: 502 }); return JSON.parse(m); };
+/** AI 답을 받아 JSON 으로 읽는다. 읽지 못하면(중간에 끊김·형식 오류) 한 번 더 시도한다 */
+async function askJson(key: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
+  let err: unknown;
+  for (let t = 0; t < 2; t++) { try { return lastJson(await claude(key, body)); } catch (e) { err = e; if ((e as { status?: number }).status === 502 && /AI 응답 오류|네트워크/.test((e as Error).message)) break; } }
+  throw Object.assign(new Error('AI 답을 읽지 못했어요(형식 오류). 잠시 후 다시 눌러 주세요'), { status: 502, cause: err });
+}
 const str = (x: unknown) => (typeof x === 'string' ? x.trim() : '');
 const arr = (x: unknown): Record<string, unknown>[] => (Array.isArray(x) ? x.filter((o) => o && typeof o === 'object') as Record<string, unknown>[] : []);
 const norm = (s: string) => s.toLowerCase().replace(/[“”"’']/g, "'").replace(/\s+/g, ' ').trim();
@@ -167,7 +181,7 @@ Deno.serve(async (req) => {
     let user = `${head}\n\nSUMMARY (source of truth):\n${JSON.stringify(b.summary ?? {})}\n\nBOOK TEXT:\n${lines}\n\nCOUNTS: ${JSON.stringify(counts)}`;
 
     if (part === 'a') {
-      const j = lastJson(await claude(key, { max_tokens: 12000, system: SYS_A, messages: [{ role: 'user', content: user }] }));
+      const j = await askJson(key, { max_tokens: 12000, system: SYS_A, messages: [{ role: 'user', content: user }] });
       const vocab = arr(j.vocab).map((o) => ({ word: str(o.word), pos: POS.includes(str(o.pos).toUpperCase()) ? str(o.pos).toUpperCase() : 'OTHER', meaning: str(o.meaning), def: str(o.def), syn: str(o.syn), ex: str(o.ex), exKo: str(o.exKo) })).filter((o) => o.word && o.meaning);
       // 정답은 항상 a 에 두게 했으므로, 서버가 보기 순서를 섞고 정답 글자를 정한다
       const quiz = arr(j.quiz).map((o) => { const opts = [str(o.a), str(o.b), str(o.c), str(o.d)]; const ok = opts[0]; for (let i = 3; i > 0; i--) { const k = Math.floor(Math.random() * (i + 1)); [opts[i], opts[k]] = [opts[k], opts[i]]; } return { q: str(o.q), a: opts[0], b: opts[1], c: opts[2], d: opts[3], ans: ['a', 'b', 'c', 'd'][opts.indexOf(ok)], exp: str(o.exp), quote: inText(str(o.quote)) ? str(o.quote) : '', _ok: !!ok }; }).filter((o) => o.q && o.a && o.b && o.c && o.d && o._ok).map(({ _ok, ...r }) => r);
@@ -177,7 +191,7 @@ Deno.serve(async (req) => {
 
     const bank = Array.isArray(b.bank) ? b.bank.slice(0, 80).map((x: Record<string, string>) => `${str(x.sec)} | ${str(x.q)} | ${str(x.qKo)} | ${str(x.st)}`).join('\n') : '';
     user += `\n\nWRITING QUESTION BANK (sec | question | Korean | standard starter):\n${bank}`;
-    const j = lastJson(await claude(key, { max_tokens: 12000, system: SYS_B, messages: [{ role: 'user', content: user }] }));
+    const j = await askJson(key, { max_tokens: 12000, system: SYS_B, messages: [{ role: 'user', content: user }] });
     const wr = arr(j.wr).map((o) => {
       let hint = (Array.isArray(o.hint) ? o.hint : String(o.hint ?? '').split('/')).map((x) => str(x)).filter(Boolean).slice(0, 4);
       return { type: 'main', sec: /^WR0[1-5]$/.test(str(o.sec)) ? str(o.sec) : '', q: str(o.q), qKo: str(o.qKo), a: str(o.a), aKo: str(o.aKo), st: str(o.st), hint: hint.join(' / '), _n: hint.length };
