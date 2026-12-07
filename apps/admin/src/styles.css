@@ -446,3 +446,4 @@ h3 + .mx-sec { border-top:0; padding-top:6px; }
 .mf-page .bs-busy.bs-busy-top .bs-bar{border-radius:0 0 10px 10px}
 .bs-gen-prompt{background:#fff;color:#374151;border:1px solid #cbd5e1;border-radius:4px;padding:0 14px;height:36px;font-size:14px;cursor:pointer}.bs-gen-prompt:hover{background:#f1f5f9}
 .ct-wrs{cursor:pointer}.ct-wrs>div{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ct-wrs b{color:#888;margin-right:4px}
+.mf-page .bs-genpick{width:min(360px,100%);height:auto;padding:20px;display:flex;flex-direction:column;gap:8px}.bs-genpick h3{margin:0;font-size:16px}.bs-genpick label{display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer}.bs-genpick .bs-gp-all{border-bottom:1px solid #e5e7eb;padding-bottom:6px;font-weight:600}.bs-gp-f{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}

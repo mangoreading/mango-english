@@ -93,7 +93,7 @@ export function BookSummary() {
   const [pf, setPf] = useState<PF>(emptyPF());
   const [focus, setFocus] = useState<[number, number] | null>(null); const [textPop, setTextPop] = useState<string | null>(null);
   const [files, setFiles] = useState<File[]>([]); // 올려 둔(아직 분석 전) 음원 파일
-  const [promptOpen, setPromptOpen] = useState(false); const [genCode, setGenCode] = useState(''); const [done, setDone] = useState<Set<string>>(new Set()); const [busy, setBusy] = useState(''); const [msg, setMsg] = useState<{ t: 'ok' | 'err'; s: string; keep?: boolean } | null>(null);
+  const [genSel, setGenSel] = useState<BookRow | null>(null); const [promptOpen, setPromptOpen] = useState(false); const [genCode, setGenCode] = useState(''); const [done, setDone] = useState<Set<string>>(new Set()); const [busy, setBusy] = useState(''); const [msg, setMsg] = useState<{ t: 'ok' | 'err'; s: string; keep?: boolean } | null>(null);
 
   async function loadList() {
     const bs: BookRow[] = [];
@@ -222,33 +222,40 @@ export function BookSummary() {
   }
   /** Import: [{code, text?, summary?, confidence?}] JSON 을 올려 원문·요약을 한꺼번에 넣는다 */
   /** 도서의 Book Summary를 근거로 Book 컨텐츠 등록 항목(Guide·Vocab·Quiz·WRT Report·SPK)을 만들어 저장한다 */
-  async function genContent(b: BookRow) {
+  async function genContent(b: BookRow, sel: Set<string>) {
     if (busy) return; if (offline) return setMsg({ t: 'err', s: '서버에 연결되지 않아서 만들 수 없어요.' });
     const { data: s } = await supabase.from('book_summaries').select('book_text,summary').eq('code', b.code).maybeSingle();
     if (!s?.book_text || !hasSum(s.summary as Partial<Sum>)) return setMsg({ t: 'err', s: '먼저 Book Summary(원문과 요약)를 만들어 주세요.' });
     const { data: row } = await supabase.from('catalog_books').select('content,genre,theme,author,publisher,year').eq('code', b.code).maybeSingle();
     const old = (row?.content ?? {}) as { guide?: { video?: string; en?: string; ko?: string }; lists?: Record<string, unknown[]> };
-    if (['vocab', 'quiz', 'wr', 'ssent', 'sdlg'].some((k) => (old.lists?.[k]?.length ?? 0) > 0) && !window.confirm('이미 등록된 컨텐츠가 있어요. AI가 만든 내용으로 덮어쓸까요?\n(Guide 영상과 Book음원은 그대로 둬요)')) return;
+    const has = (k: string) => sel.has(k);
+    if ((['vocab', 'quiz', 'wr', 'ssent', 'sdlg'].some((k) => has(k) && (old.lists?.[k]?.length ?? 0) > 0) || (has('guide') && (old.guide?.en || old.guide?.ko))) && !window.confirm('이미 등록된 컨텐츠가 있어요. AI가 만든 내용으로 덮어쓸까요?\n(Guide 영상과 Book음원은 그대로 둬요)')) return;
     const tier = tierOf(b.level);
     const base = { title: b.title, series: b.series, level: b.level, lexile: b.lexile, tier, genre: row?.genre === 'Nonfiction' ? 'Nonfiction' : 'Fiction', text: s.book_text, summary: stripEv(s.summary) } as Record<string, unknown>;
     const call = async <T,>(part: 'a' | 'b'): Promise<T> => { const { data, error } = await supabase.functions.invoke('book-content', { body: { ...base, part } }); if (error) throw new Error(await fnError(error)); return data as T; };
     setGenCode(b.code);
     let inf = (s.summary as Sum).info; // 책 정보(저자·출판사·연도)가 아직 없으면 먼저 웹에서 확인해 요약에 저장해 둔다
-    if (!inf?.author || !inf?.publisher || !inf?.year || !inf?.pages) {
+    if (has('info') && (!inf?.author || !inf?.publisher || !inf?.year || !inf?.pages)) {
       setBusy(`『${b.title}』 책 정보를 웹에서 확인하는 중…`);
       try { const { data } = await supabase.functions.invoke('book-summary', { body: { mode: 'info', title: b.title, series: b.series, level: b.level, lexile: b.lexile } }); if (data?.info) { const n = data.info as Info; const o = (inf ?? {}) as Partial<Info>; inf = { ...n, ...Object.fromEntries(Object.entries(o).filter(([, v]) => v)) } as Info; await supabase.from('book_summaries').update({ summary: { ...(s.summary as Sum), info: inf } }).eq('code', b.code); } } catch { /* 책 정보 없이 계속 */ }
     }
-    setBusy(`『${b.title}』 컨텐츠를 만드는 중… ① Guide · Vocab · Quiz`);
+    const needA = ['guide', 'vocab', 'quiz'].some(has), needB = ['wr', 'ssent', 'sdlg'].some(has);
     try {
-      const a = await call<{ genre: string; theme: string; guide: { en: string; ko: string }; vocab: unknown[]; quiz: unknown[]; dropped?: { quote: number } }>('a');
-      const genre = a.genre === 'Nonfiction' ? 'Nonfiction' : 'Fiction'; const kind = genre === 'Nonfiction' ? 'N' : 'F';
-      base.genre = genre; base.bank = WR_QUESTIONS.filter((x) => x[0] === kind && x[2] === tier).map((x) => ({ sec: x[1], q: x[4], qKo: x[5], st: WR_STARTERS.find((y) => y[0] === kind && y[1] === x[1] && y[2] === tier)?.[3] ?? '' }));
-      setBusy(`『${b.title}』 컨텐츠를 만드는 중… ② WRT Report · SPK`);
-      const c = await call<{ wr: unknown[]; ssent: unknown[]; sdlg: unknown[]; dropped?: { hint: number } }>('b');
-      const content = { ...(row?.content ?? {}), guide: { video: old.guide?.video ?? '', en: a.guide.en, ko: a.guide.ko }, lists: { ...(old.lists ?? {}), vocab: a.vocab, quiz: a.quiz, wr: c.wr, ssent: c.ssent, sdlg: c.sdlg } };
-      const fill: Record<string, unknown> = { genre }; const filled: string[] = [`Genre ${genre}`];
+      let a: { genre: string; theme: string; guide: { en: string; ko: string }; vocab: unknown[]; quiz: unknown[] } | null = null;
+      if (needA) { setBusy(`『${b.title}』 컨텐츠를 만드는 중… Guide · Vocab · Quiz`); a = await call('a'); }
+      const genre = a ? (a.genre === 'Nonfiction' ? 'Nonfiction' : 'Fiction') : (row?.genre === 'Nonfiction' ? 'Nonfiction' : 'Fiction'); const kind = genre === 'Nonfiction' ? 'N' : 'F';
+      let c: { wr: unknown[]; ssent: unknown[]; sdlg: unknown[] } | null = null;
+      if (needB) {
+        base.genre = genre; base.bank = WR_QUESTIONS.filter((x) => x[0] === kind && x[2] === tier).map((x) => ({ sec: x[1], q: x[4], qKo: x[5], st: WR_STARTERS.find((y) => y[0] === kind && y[1] === x[1] && y[2] === tier)?.[3] ?? '' }));
+        setBusy(`『${b.title}』 컨텐츠를 만드는 중… WRT Report · SPK`); c = await call('b');
+      }
+      const lists: Record<string, unknown[]> = { ...(old.lists ?? {}) };
+      if (a && has('vocab')) lists.vocab = a.vocab; if (a && has('quiz')) lists.quiz = a.quiz;
+      if (c && has('wr')) lists.wr = c.wr; if (c && has('ssent')) lists.ssent = c.ssent; if (c && has('sdlg')) lists.sdlg = c.sdlg;
+      const content = { ...(row?.content ?? {}), guide: a && has('guide') ? { video: old.guide?.video ?? '', en: a.guide.en, ko: a.guide.ko } : (old.guide ?? { video: '', en: '', ko: '' }), lists };
+      const fill: Record<string, unknown> = a ? { genre } : {}; const filled: string[] = [];
       const put = (col: string, label: string, v: unknown) => { if (v && !(row as Record<string, unknown> | null)?.[col]) { fill[col] = v; filled.push(label); } };
-      put('theme', 'Theme', a.theme); put('author', 'Author', inf?.author); put('publisher', 'Publisher', inf?.publisher); put('pages', 'Pages', /^\d{1,4}$/.test(inf?.pages ?? '') ? +inf!.pages! : 0); put('year', 'Year', /^\d{4}$/.test(inf?.year ?? '') ? +inf!.year : 0);
+      put('theme', 'Theme', a?.theme); if (has('info')) { put('author', 'Author', inf?.author); put('publisher', 'Publisher', inf?.publisher); put('pages', 'Pages', /^\d{1,4}$/.test(inf?.pages ?? '') ? +inf!.pages! : 0); put('year', 'Year', /^\d{4}$/.test(inf?.year ?? '') ? +inf!.year : 0); }
       const { error } = await supabase.from('catalog_books').update({ ...fill, content, updated_at: new Date().toISOString() }).eq('code', b.code);
       if (error) throw new Error(error.message);
       setDone((d) => new Set(d).add(b.code));
@@ -288,6 +295,7 @@ export function BookSummary() {
           <button className="btn-search" type="submit">Search</button>
         </div></form></div>
       {promptOpen && <PromptPopup onClose={() => setPromptOpen(false)} />}
+      {genSel && <GenPick title={genSel.title} again={done.has(genSel.code)} onClose={() => setGenSel(null)} onGo={(sel) => { const b = genSel; setGenSel(null); void genContent(b, sel); }} />}
       {busy && <div className="bs-busy bs-busy-top" role="status" aria-live="polite"><i className="bs-spin" /><span>{busy}</span><small>끝날 때까지 화면을 닫지 마세요</small><div className="bs-bar"><b /></div></div>}
       {msg && (msg.t === 'err' || msg.keep) && <div className="bs-msg" data-t={msg.t}>{msg.s}</div>}
       {offline && <div className="bs-msg" data-t="warn">서버(catalog_books)를 읽지 못해 예시 3권만 보여 줘요. 이 상태에서는 만들거나 저장할 수 없어요.</div>}
@@ -301,7 +309,7 @@ export function BookSummary() {
               <tr key={b.code} className={b.code === sel ? 'sel' : ''} onClick={() => open(b.code)}>
                 <td>{(cur - 1) * size + i + 1}</td><td>{b.code}</td><td className="l">{b.title}</td><td>{b.level}</td><td>{b.lexile ?? '-'}</td>
                 <td><span className={m?.has_text ? 'bc-dot on' : 'bc-dot'}>{m?.has_text ? '●' : '○'}</span></td><td><span className={m?.has_sum ? 'bc-dot on' : 'bc-dot'}>{m?.has_sum ? '●' : '○'}</span></td><td>{m?.confidence ? <span className={`bs-conf ${m.confidence}`}>{m.confidence}</span> : <span className="muted">-</span>}</td>
-                <td onClick={(ev) => ev.stopPropagation()}><button type="button" className="bs-gen" disabled={!!busy || !m?.has_sum} title={m?.has_sum ? '' : '먼저 Book Summary를 만들어 주세요'} onClick={() => genContent(b)}>{genCode === b.code ? <><i className="bs-spin sm" /> 생성 중…</> : done.has(b.code) ? '다시 생성' : 'AI 생성'}</button></td></tr>); })
+                <td onClick={(ev) => ev.stopPropagation()}><button type="button" className="bs-gen" disabled={!!busy || !m?.has_sum} title={m?.has_sum ? '' : '먼저 Book Summary를 만들어 주세요'} onClick={() => setGenSel(b)}>{genCode === b.code ? <><i className="bs-spin sm" /> 생성 중…</> : done.has(b.code) ? '다시 생성' : 'AI 생성'}</button></td></tr>); })
               : <tr className="empty"><td colSpan={9}>검색 결과가 없습니다.</td></tr>}</tbody></table></div>
           <div className="bs-pager"><select value={size} onChange={(ev) => { setSize(+ev.target.value); setPage(1); }}>{[20, 50, 100].map((n) => <option key={n} value={n}>{n}개씩 보기</option>)}</select>
             <div className="pg"><button type="button" disabled={cur <= 1} onClick={() => setPage(cur - 1)}>‹</button><span>{cur} / {pages}</span><button type="button" disabled={cur >= pages} onClick={() => setPage(cur + 1)}>›</button></div></div>
@@ -443,6 +451,17 @@ const PROMPT_BOXES: [string, string, string][] = [
   ['content.a', '② Guide · Vocab · Quiz', '첫 번째 호출: Info(Genre·Theme)와 Guide, Vocab, Quiz를 만드는 지시와 출력 형식.'],
   ['content.b', '③ WRT Report · SPK Sentence · SPK 대화문', '두 번째 호출: WRT Report(질문 은행에서 선택, 하나의 Book Report로 이어지는 답변·Sentence Starter·Hint), SPK Sentence, SPK 대화문을 만드는 지시와 출력 형식.'],
 ];
+const GEN_ITEMS: [string, string][] = [['info', 'Info (저자·출판사·연도·쪽수)'], ['guide', 'Guide'], ['vocab', 'Vocab'], ['quiz', 'Quiz'], ['wr', 'WRT Report'], ['ssent', 'SPK Sentence'], ['sdlg', 'SPK 대화문']];
+function GenPick({ title, again, onClose, onGo }: { title: string; again: boolean; onClose: () => void; onGo: (s: Set<string>) => void }) {
+  const [sel, setSel] = useState<Set<string>>(new Set(GEN_ITEMS.map((x) => x[0])));
+  const tg = (k: string) => setSel((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+  const all = sel.size === GEN_ITEMS.length;
+  return (<div className="bs-pop" role="dialog" aria-modal="true" onClick={onClose}><div className="bs-pbox bs-genpick" onClick={(e) => e.stopPropagation()}>
+    <h3>『{title}』 {again ? '다시 생성' : 'AI 생성'}</h3><p className="muted">만들 항목을 선택하세요. 기본은 전체입니다.</p>
+    <label className="bs-gp-all"><input type="checkbox" checked={all} onChange={() => setSel(all ? new Set() : new Set(GEN_ITEMS.map((x) => x[0])))} /> 전체</label>
+    {GEN_ITEMS.map(([k, l]) => <label key={k}><input type="checkbox" checked={sel.has(k)} onChange={() => tg(k)} /> {l}</label>)}
+    <div className="bs-gp-f"><button type="button" className="bs-btn" onClick={onClose}>취소</button><button type="button" className="bs-btn teal" disabled={!sel.size} onClick={() => onGo(sel)}>{again ? '다시 생성' : '생성'}</button></div></div></div>);
+}
 function PromptPopup({ onClose }: { onClose: () => void }) {
   const [def, setDef] = useState<Record<string, string>>({}); const [val, setVal] = useState<Record<string, string>>({}); const [orig, setOrig] = useState<Record<string, string>>({});
   const [st, setSt] = useState('불러오는 중…'); const [saving, setSaving] = useState(false);
