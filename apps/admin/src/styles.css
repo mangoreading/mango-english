@@ -439,3 +439,4 @@ h3 + .mx-sec { border-top:0; padding-top:6px; }
 .ct-bs span{background:#eef3ff;color:#2d4f9e;border-radius:4px;padding:2px 8px;font-size:12px}
 .ct-st{color:#2d4f9e;font-size:12px;margin:2px 0}
 .ct-wr td{vertical-align:top}.ct-wr textarea.ct-in{min-width:150px}
+.ct-wrv{line-height:1.7;font-size:14px}.ct-wrc .ct-in{margin-bottom:4px}
