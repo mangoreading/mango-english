@@ -428,3 +428,13 @@ h3 + .mx-sec { border-top:0; padding-top:6px; }
 .mf-page .ct-in { width:100%; box-sizing:border-box; border:1px solid var(--line); border-radius:4px; padding:6px 8px; font:inherit; min-height:32px; background:#fff; resize:vertical; }
 .mf-page .ct-actions { flex:none; display:flex; justify-content:flex-end; gap:8px; padding:10px 0 2px; border-top:1px solid var(--line); margin-top:8px; }
 .mf-page .ct-b { height:42px; padding:0 20px; border:0; border-radius:6px; color:#fff; font-weight:700; font-size:15px; cursor:pointer; } .mf-page .ct-b.teal { background:var(--teal); } .mf-page .ct-b.ai { background:#6366f1; }
+
+.ct-bank{margin:12px 0;border:1px solid #e3e6ec;border-radius:8px;padding:10px;background:#fafbfc}
+.ct-bh{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.ct-bt{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:8px}
+.ct-bt button{border:1px solid #d5d9e0;background:#fff;border-radius:14px;padding:3px 10px;font-size:12px;cursor:pointer}
+.ct-bt button.on{background:#2d6cdf;color:#fff;border-color:#2d6cdf}
+.ct-bq{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0;border-bottom:1px dashed #e3e6ec;font-size:13px}
+.ct-bs{margin-top:8px;display:flex;flex-wrap:wrap;gap:6px}
+.ct-bs span{background:#eef3ff;color:#2d4f9e;border-radius:4px;padding:2px 8px;font-size:12px}
+.ct-st{color:#2d4f9e;font-size:12px;margin:2px 0}

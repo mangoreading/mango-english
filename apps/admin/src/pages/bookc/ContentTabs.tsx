@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { supabase } from '../../shared/supabase';
+import { WR_QUESTIONS, WR_SECTIONS, WR_STARTERS, tierOf, type Kind } from '../../data/writingBank';
 
 /** Book 컨텐츠 등록 팝업의 탭 화면(Guide · Vocab · Book음원 · Quiz · WRT · SPK). */
 export type Item = Record<string, string>;
@@ -119,10 +120,27 @@ export function AudioTab({ files, code, onChange }: { files: AFile[]; code: stri
 
 /* ============================ 목록 탭 ============================ */
 const blank = (k: ListKey): Item => ({ ...(k === 'vocab' ? { word: '', pos: 'NOUN', meaning: '', def: '', syn: '', ex: '', exKo: '' } : k === 'quiz' ? { q: '', a: '', b: '', c: '', d: '', ans: 'a', exp: '', quote: '' }
-  : k === 'wsent' || k === 'ssent' ? { sentence: '', meaning: '' } : k === 'wq' ? { type: 'main', q: '', a: '' } : k === 'wrpt' ? { text: '' } : { a: '', b: '' }) });
+  : k === 'wsent' || k === 'ssent' ? { sentence: '', meaning: '' } : k === 'wq' ? { type: 'main', sec: '', q: '', qKo: '', st: '', a: '' } : k === 'wrpt' ? { text: '' } : { a: '', b: '' }) });
 
-interface ListProps { k: ListKey; items: Item[]; onChange: (i: Item[]) => void; edit: boolean }
-export function ListTab({ k, items, onChange, edit }: ListProps) {
+interface ListProps { k: ListKey; items: Item[]; onChange: (i: Item[]) => void; edit: boolean; genre?: string; level?: string }
+
+/** 표준 Question · Sentence Starter 은행(레벨·장르에 맞는 것만 보여 주고, 골라 담는다) */
+function WrBank({ items, onChange, genre, level }: { items: Item[]; onChange: (i: Item[]) => void; genre: string; level: string }) {
+  const kind: Kind = genre === 'Nonfiction' ? 'N' : 'F'; const tier = tierOf(level); const [sec, setSec] = useState('WR01');
+  const qs = WR_QUESTIONS.filter((x) => x[0] === kind && x[1] === sec && x[2] === tier); const sts = WR_STARTERS.filter((x) => x[0] === kind && x[1] === sec && x[2] === tier);
+  const used = new Set(items.map((x) => x.q));
+  const add = (q: string, qKo: string, st = '') => onChange([...items, { type: 'main', sec, q, qKo, st, a: '' }]);
+  const all = () => onChange([...items, ...WR_SECTIONS.flatMap((s) => WR_QUESTIONS.filter((x) => x[0] === kind && x[1] === s.id && x[2] === tier && !used.has(x[4])).slice(0, 1).map((x) => ({ type: 'main', sec: s.id, q: x[4], qKo: x[5], st: WR_STARTERS.find((y) => y[0] === kind && y[1] === s.id && y[2] === tier)?.[3] ?? '', a: '' })))]);
+  return (
+    <div className="ct-bank"><div className="ct-bh"><b>표준 은행</b><span className="muted">{kind === 'N' ? 'Nonfiction' : 'Fiction'} · {level || '-'} → {({ B: 'Beginner', I: 'Intermediate', A: 'Advanced' })[tier]}</span><span style={{ flex: 1 }} />
+      <button type="button" className="btn-gray bc-sm" onClick={all}>섹션별 1개씩 담기</button></div>
+      <div className="ct-bt">{WR_SECTIONS.map((s, i) => <button type="button" key={s.id} className={s.id === sec ? 'on' : ''} onClick={() => setSec(s.id)}>{i + 1}. {kind === 'N' ? s.koN : s.ko}</button>)}</div>
+      {qs.map((x) => <div className="ct-bq" key={x[3]}><span>{x[4]}<br /><small className="muted">{x[5]}</small></span><button type="button" className="btn-gray bc-sm" disabled={used.has(x[4])} onClick={() => add(x[4], x[5], sts[0]?.[3] ?? '')}>{used.has(x[4]) ? '담김' : '＋ 담기'}</button></div>)}
+      <div className="ct-bs">{sts.map((x, i) => <span key={i}>{x[3]}</span>)}</div></div>
+  );
+}
+
+export function ListTab({ k, items, onChange, edit, genre = 'Fiction', level = '1-A' }: ListProps) {
   const vis = items.map((it, i) => ({ it, i }));
   const [full, setFull] = useState(false); const [open, setOpen] = useState<Set<number>>(new Set());
   const drag = useDrag((a, b) => onChange(move(items, vis[a].i, vis[b].i)));
@@ -152,10 +170,13 @@ export function ListTab({ k, items, onChange, edit }: ListProps) {
       {(full || open.has(i)) && <div className="ct-qb">{ABCD.map((c) => it[c] ? <div key={c} className={(it.ans || 'a') === c ? 'ok' : ''}>{c}. {it[c]}</div> : null)}{it.exp && <div className="ct-s">해설: {it.exp}</div>}{it.quote && <div className="ct-s q">인용: “{it.quote}”</div>}</div>}</div>));
   else if (k === 'wsent' || k === 'ssent') body = <table className="ct-tb"><thead><tr><th /><th>No.</th><th>{k === 'wsent' ? 'Sentence (unscramble)' : 'Sentence (Read aloud)'}</th><th>한글 번역</th></tr></thead><tbody>
     {vis.map(({ it, i }, n) => <tr className="ct-row" key={i} {...drag.row(n)}><td className="ct-tg">{rowTools(n, i)}</td><td>{n + 1}</td><td>{edit ? F(i, 'sentence', '', true) : it.sentence}</td><td>{edit ? F(i, 'meaning', '', true) : it.meaning}</td></tr>)}</tbody></table>;
-  else if (k === 'wq') body = <table className="ct-tb"><thead><tr><th /><th>type</th><th>No.</th><th>Question/Answer</th><th>lines</th></tr></thead><tbody>
-    {vis.map(({ it, i }, n) => <tr className="ct-row" key={i} {...drag.row(n)}><td className="ct-tg">{rowTools(n, i)}</td>
+  else if (k === 'wq') body = <table className="ct-tb"><thead><tr><th /><th>type</th><th>No.</th><th>섹션</th><th>Question / Starter / Answer</th><th>lines</th></tr></thead><tbody>
+    {vis.map(({ it, i }, n) => { const sl = WR_SECTIONS.findIndex((x) => x.id === it.sec); const sts = WR_STARTERS.filter((x) => x[0] === (genre === 'Nonfiction' ? 'N' : 'F') && x[1] === it.sec && x[2] === tierOf(level)).map((x) => x[3]); return (
+      <tr className="ct-row" key={i} {...drag.row(n)}><td className="ct-tg">{rowTools(n, i)}</td>
       <td>{edit ? <select className="ct-in" value={it.type || 'main'} onChange={(e) => set(i, 'type', e.target.value)}><option>main</option><option>sub</option></select> : <span className={`ct-badge ${it.type === 'sub' ? 'sub' : ''}`}>{it.type === 'sub' ? 'sub' : 'main'}</span>}</td>
-      <td>{typeNo(n)}</td><td className="l">{edit ? <>{F(i, 'q', '질문')}{F(i, 'a', '예시 답', true)}</> : <><div>{it.q}</div><div className="ct-ans">{it.a}</div></>}</td><td>{sentCount(it.a ?? '')}</td></tr>)}</tbody></table>;
+      <td>{typeNo(n)}</td>
+      <td>{edit ? <select className="ct-in" value={it.sec ?? ''} onChange={(e) => set(i, 'sec', e.target.value)}><option value="">-</option>{WR_SECTIONS.map((x, j) => <option key={x.id} value={x.id}>{j + 1}. {genre === 'Nonfiction' ? x.koN : x.ko}</option>)}</select> : (sl >= 0 ? `${sl + 1}. ${genre === 'Nonfiction' ? WR_SECTIONS[sl].koN : WR_SECTIONS[sl].ko}` : '-')}</td>
+      <td className="l">{edit ? <>{F(i, 'q', '질문')}{F(i, 'qKo', '질문 한글 번역')}<input className="ct-in" list={`st${i}`} placeholder="Sentence Starter" value={it.st ?? ''} onChange={(e) => set(i, 'st', e.target.value)} /><datalist id={`st${i}`}>{sts.map((x) => <option key={x} value={x} />)}</datalist>{F(i, 'a', '예시 답', true)}</> : <><div>{it.q}</div>{it.qKo && <div className="ct-s">{it.qKo}</div>}{it.st && <div className="ct-st">{it.st}</div>}<div className="ct-ans">{it.a}</div></>}</td><td>{sentCount(it.a ?? '')}</td></tr>); })}</tbody></table>;
   else if (k === 'wrpt') body = vis.map(({ it, i }, n) => <div className="ct-row ct-line" key={i} {...drag.row(n)}>{rowTools(n, i)}<b>{n + 1}</b>{edit ? F(i, 'text') : <span>{it.text}</span>}</div>);
   else body = <table className="ct-tb"><thead><tr><th /><th>No.</th><th>A : AI Tutor</th><th>B : 학생</th></tr></thead><tbody>
     {vis.map(({ it, i }, n) => <tr className="ct-row" key={i} {...drag.row(n)}><td className="ct-tg">{rowTools(n, i)}</td><td>{n + 1}</td><td>{edit ? F(i, 'a', '', true) : it.a}</td><td>{edit ? F(i, 'b', '', true) : it.b}</td></tr>)}</tbody></table>;
@@ -166,6 +187,7 @@ export function ListTab({ k, items, onChange, edit }: ListProps) {
         <span style={{ flex: 1 }} />
         {hasView && <><button type="button" className={`ct-vw ${!full ? 'on' : ''}`} onClick={() => setFull(false)}>간략보기</button><span className="muted">|</span><button type="button" className={`ct-vw ${full ? 'on' : ''}`} onClick={() => setFull(true)}>전체보기</button></>}</div>
       <div className="ct-body">{body}{!vis.length && <div className="ct-empty">등록된 항목이 없어요. +New 로 추가해 보세요.</div>}</div>
+      {k === 'wq' && <WrBank items={items} onChange={onChange} genre={genre} level={level} />}
       <button type="button" className="ct-new" onClick={() => onChange([...items, blank(k)])}>+New</button>
       <p className="hint">{k === 'quiz' && !full ? '행을 클릭하면 보기와 정답이 펼쳐집니다. ' : ''}☰ 아이콘을 드래그하여 순서를 변경할 수 있습니다.{edit ? ' 지금은 목록 편집 중이에요.' : ''}</p>
     </div>
