@@ -26,3 +26,4 @@ jobs:
           supabase functions deploy book-summary --project-ref migqgdcewawndbezvfqv --yes
           supabase functions deploy transcribe --project-ref migqgdcewawndbezvfqv --yes
           supabase functions deploy book-proofread --project-ref migqgdcewawndbezvfqv --yes
+          supabase functions deploy book-content --project-ref migqgdcewawndbezvfqv --yes

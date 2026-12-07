@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import '../../mf/mf-pages.css';
 import { supabase } from '../../shared/supabase';
+import { WR_QUESTIONS, WR_STARTERS, tierOf } from '../../data/writingBank';
 import { audioToText, usedModels, fallbackNotes, type AudioCheck } from './audio';
 
 /** 상품·컨텐츠 > Book Summary — 도서 음원을 올리면 ① 책 원문(Text)을 만들어 저장하고 ② 요약 정보(Overview·Characters·Plot·Key events·Setting·Themes·Memorable details)를 만든다.
@@ -12,7 +13,7 @@ interface Report { checked: number; verdict: string; fixed: { at: string; was: s
 /** 근거 줄 번호: 모든 항목 끝에 [L12] 처럼 붙는다(Book Text의 줄 번호 = 비어 있지 않은 줄의 순서) */
 interface Sum { overview: string; characters: Char[]; relations: string[]; plot: { beginning: string; middle: string; end: string }; events: string[]; problem: { problem: string; attempts: string[]; solution: string }; clues: string[]; settings: Place[]; themes: string[]; details: string[]; quotes: string[]; vocab: string[]; patterns: string[]; textIssues: string[]; info?: Info; report?: Report }
 type Conf = '' | 'HIGH' | 'MEDIUM' | 'LOW';
-interface BookRow { code: string; title: string; series: string; level: string; lexile: number | null }
+interface BookRow { code: string; title: string; series: string; level: string; lexile: number | null; genre?: string }
 interface Meta { confidence: Conf; audio_name: string; has_text: boolean; has_sum: boolean; updated_at: string }
 /** 원문 교정(웹 검색 교차 검증) */
 interface Fix { find: string; replace: string; type: 'name' | 'spelling' | 'word'; certainty: 'sure' | 'check'; reason: string; source: string }
@@ -39,6 +40,8 @@ async function proofread(b: { title: string; series: string; level: string }, te
   const d = data as { canonical?: PF['canonical']; fixes?: Fix[] }; return { canonical: d.canonical, fixes: d.fixes ?? [] };
 }
 const emptySum = (): Sum => ({ overview: '', characters: [], relations: [], plot: { beginning: '', middle: '', end: '' }, events: [], problem: { problem: '', attempts: [], solution: '' }, clues: [], settings: [], themes: [], details: [], quotes: [], vocab: [], patterns: [], textIssues: [] });
+/** 컨텐츠 생성용으로 요약에서 근거 줄 번호([L12])와 검증 리포트를 뺀다 */
+const stripEv = (x: unknown): unknown => typeof x === 'string' ? x.replace(/\s*\[L[^\]]*\]/g, '').trim() : Array.isArray(x) ? x.map(stripEv) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).filter(([k]) => k !== 'report' && k !== 'info').map(([k, v]) => [k, stripEv(v)])) : x;
 const hasSum = (s: Partial<Sum> | undefined) => !!s && !!(s.overview || s.characters?.length || s.plot?.beginning || s.events?.length);
 const fix = (s: Partial<Sum> | undefined): Sum => { const e = emptySum(); return { ...e, ...(s ?? {}), plot: { ...e.plot, ...(s?.plot ?? {}) }, problem: { ...e.problem, ...(s?.problem ?? {}), attempts: s?.problem?.attempts ?? [] },
   characters: s?.characters ?? [], settings: s?.settings ?? [], relations: s?.relations ?? [], events: s?.events ?? [], clues: s?.clues ?? [], themes: s?.themes ?? [], details: s?.details ?? [], quotes: s?.quotes ?? [], vocab: s?.vocab ?? [], patterns: s?.patterns ?? [], textIssues: s?.textIssues ?? [] }; };
@@ -90,12 +93,12 @@ export function BookSummary() {
   const [pf, setPf] = useState<PF>(emptyPF());
   const [focus, setFocus] = useState<[number, number] | null>(null); const [textPop, setTextPop] = useState<string | null>(null);
   const [files, setFiles] = useState<File[]>([]); // 올려 둔(아직 분석 전) 음원 파일
-  const [busy, setBusy] = useState(''); const [msg, setMsg] = useState<{ t: 'ok' | 'err'; s: string; keep?: boolean } | null>(null);
+  const [done, setDone] = useState<Set<string>>(new Set()); const [busy, setBusy] = useState(''); const [msg, setMsg] = useState<{ t: 'ok' | 'err'; s: string; keep?: boolean } | null>(null);
 
   async function loadList() {
     const bs: BookRow[] = [];
     for (let from = 0; ; from += 1000) {
-      const { data, error } = await supabase.from('catalog_books').select('code,title,series,level,lexile').order('code').range(from, from + 999);
+      const { data, error } = await supabase.from('catalog_books').select('code,title,series,level,lexile,genre').order('code').range(from, from + 999);
       if (error) { setOffline(true); setBooks(DEMO); return; }
       bs.push(...((data ?? []) as BookRow[])); if ((data ?? []).length < 1000) break;
     }
@@ -210,6 +213,30 @@ export function BookSummary() {
     setBusy(''); if (ok) setMsg({ t: 'ok', keep: true, s: `${ok}권의 요약을 만들었어요.` }); if (sel) open(sel);
   }
   /** Import: [{code, text?, summary?, confidence?}] JSON 을 올려 원문·요약을 한꺼번에 넣는다 */
+  /** 도서의 Book Summary를 근거로 Book 컨텐츠 등록 항목(Guide·Vocab·Quiz·WRT Report·SPK)을 만들어 저장한다 */
+  async function genContent(b: BookRow) {
+    if (busy) return; if (offline) return setMsg({ t: 'err', s: '서버에 연결되지 않아서 만들 수 없어요.' });
+    const { data: s } = await supabase.from('book_summaries').select('book_text,summary').eq('code', b.code).maybeSingle();
+    if (!s?.book_text || !hasSum(s.summary as Partial<Sum>)) return setMsg({ t: 'err', s: '먼저 Book Summary(원문과 요약)를 만들어 주세요.' });
+    const { data: row } = await supabase.from('catalog_books').select('content').eq('code', b.code).maybeSingle();
+    const old = (row?.content ?? {}) as { guide?: { video?: string; en?: string; ko?: string }; lists?: Record<string, unknown[]> };
+    if (['vocab', 'quiz', 'wr', 'ssent', 'sdlg'].some((k) => (old.lists?.[k]?.length ?? 0) > 0) && !window.confirm('이미 등록된 컨텐츠가 있어요. AI가 만든 내용으로 덮어쓸까요?\n(Guide 영상과 Book음원은 그대로 둬요)')) return;
+    const kind = b.genre === 'Nonfiction' ? 'N' : 'F'; const tier = tierOf(b.level);
+    const bank = WR_QUESTIONS.filter((x) => x[0] === kind && x[2] === tier).map((x) => ({ sec: x[1], q: x[4], qKo: x[5], st: WR_STARTERS.find((y) => y[0] === kind && y[1] === x[1] && y[2] === tier)?.[3] ?? '' }));
+    const base = { title: b.title, series: b.series, level: b.level, tier, genre: b.genre === 'Nonfiction' ? 'Nonfiction' : 'Fiction', text: s.book_text, summary: stripEv(s.summary), bank };
+    const call = async <T,>(part: 'a' | 'b'): Promise<T> => { const { data, error } = await supabase.functions.invoke('book-content', { body: { ...base, part } }); if (error) throw new Error(await fnError(error)); return data as T; };
+    setBusy(`『${b.title}』 컨텐츠를 만드는 중… ① Guide · Vocab · Quiz`);
+    try {
+      const a = await call<{ guide: { en: string; ko: string }; vocab: unknown[]; quiz: unknown[]; dropped?: { quote: number } }>('a');
+      setBusy(`『${b.title}』 컨텐츠를 만드는 중… ② WRT Report · SPK`);
+      const c = await call<{ wr: unknown[]; ssent: unknown[]; sdlg: unknown[]; dropped?: { hint: number } }>('b');
+      const content = { ...(row?.content ?? {}), guide: { video: old.guide?.video ?? '', en: a.guide.en, ko: a.guide.ko }, lists: { ...(old.lists ?? {}), vocab: a.vocab, quiz: a.quiz, wr: c.wr, ssent: c.ssent, sdlg: c.sdlg } };
+      const { error } = await supabase.from('catalog_books').update({ content, updated_at: new Date().toISOString() }).eq('code', b.code);
+      if (error) throw new Error(error.message);
+      setDone((d) => new Set(d).add(b.code));
+      setMsg({ t: 'ok', keep: true, s: `『${b.title}』 컨텐츠를 만들어 저장했어요. Vocab ${a.vocab.length} · Quiz ${a.quiz.length} · WRT Report ${c.wr.length} · SPK Sentence ${c.ssent.length} · SPK 대화문 ${c.sdlg.length}` + (a.dropped?.quote ? ` (근거 문장을 찾지 못한 Quiz ${a.dropped.quote}개는 인용을 비웠어요)` : '') + (c.dropped?.hint ? ` (Hint가 3개 미만인 WRT ${c.dropped.hint}개는 Book 컨텐츠에서 확인해 주세요)` : '') });
+    } catch (e) { setMsg({ t: 'err', s: '컨텐츠를 만들지 못했어요: ' + (e as Error).message }); } finally { setBusy(''); }
+  }
   async function importFile(file?: File) {
     if (!file) return;
     try {
@@ -250,12 +277,13 @@ export function BookSummary() {
           <div className="listhead"><div className="cnt">총 <b>{list.length}</b>건 검색되었습니다.</div>
             <div style={{ display: 'flex', gap: 8 }}><button type="button" className="bs-ai" disabled={!!busy} onClick={genAll}>✦ 전체 AI 생성</button>
               <label className="btn-new acad-new" style={{ cursor: 'pointer' }}>⭱ Import<input type="file" accept=".json,application/json" hidden onChange={(ev) => { importFile(ev.target.files?.[0]); ev.target.value = ''; }} /></label></div></div>
-          <div className="tablebox"><table className="bs-t"><thead><tr><th>No.</th><th>Code</th><th>Title</th><th>Level</th><th>Lexile</th><th>Text</th><th>Summary</th><th>Confidence</th></tr></thead><tbody>
+          <div className="tablebox"><table className="bs-t"><thead><tr><th>No.</th><th>Code</th><th>Title</th><th>Level</th><th>Lexile</th><th>Text</th><th>Summary</th><th>Confidence</th><th>컨텐츠 생성</th></tr></thead><tbody>
             {rows.length ? rows.map((b, i) => { const m = meta[b.code]; return (
               <tr key={b.code} className={b.code === sel ? 'sel' : ''} onClick={() => open(b.code)}>
                 <td>{(cur - 1) * size + i + 1}</td><td>{b.code}</td><td className="l">{b.title}</td><td>{b.level}</td><td>{b.lexile ?? '-'}</td>
-                <td><span className={m?.has_text ? 'bc-dot on' : 'bc-dot'}>{m?.has_text ? '●' : '○'}</span></td><td><span className={m?.has_sum ? 'bc-dot on' : 'bc-dot'}>{m?.has_sum ? '●' : '○'}</span></td><td>{m?.confidence ? <span className={`bs-conf ${m.confidence}`}>{m.confidence}</span> : <span className="muted">-</span>}</td></tr>); })
-              : <tr className="empty"><td colSpan={8}>검색 결과가 없습니다.</td></tr>}</tbody></table></div>
+                <td><span className={m?.has_text ? 'bc-dot on' : 'bc-dot'}>{m?.has_text ? '●' : '○'}</span></td><td><span className={m?.has_sum ? 'bc-dot on' : 'bc-dot'}>{m?.has_sum ? '●' : '○'}</span></td><td>{m?.confidence ? <span className={`bs-conf ${m.confidence}`}>{m.confidence}</span> : <span className="muted">-</span>}</td>
+                <td onClick={(ev) => ev.stopPropagation()}><button type="button" className="bs-gen" disabled={!!busy || !m?.has_sum} title={m?.has_sum ? '' : '먼저 Book Summary를 만들어 주세요'} onClick={() => genContent(b)}>{done.has(b.code) ? '다시 생성' : 'AI 생성'}</button></td></tr>); })
+              : <tr className="empty"><td colSpan={9}>검색 결과가 없습니다.</td></tr>}</tbody></table></div>
           <div className="bs-pager"><select value={size} onChange={(ev) => { setSize(+ev.target.value); setPage(1); }}>{[20, 50, 100].map((n) => <option key={n} value={n}>{n}개씩 보기</option>)}</select>
             <div className="pg"><button type="button" disabled={cur <= 1} onClick={() => setPage(cur - 1)}>‹</button><span>{cur} / {pages}</span><button type="button" disabled={cur >= pages} onClick={() => setPage(cur + 1)}>›</button></div></div>
         </section>
