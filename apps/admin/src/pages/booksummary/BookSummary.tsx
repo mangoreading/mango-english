@@ -218,23 +218,27 @@ export function BookSummary() {
     if (busy) return; if (offline) return setMsg({ t: 'err', s: '서버에 연결되지 않아서 만들 수 없어요.' });
     const { data: s } = await supabase.from('book_summaries').select('book_text,summary').eq('code', b.code).maybeSingle();
     if (!s?.book_text || !hasSum(s.summary as Partial<Sum>)) return setMsg({ t: 'err', s: '먼저 Book Summary(원문과 요약)를 만들어 주세요.' });
-    const { data: row } = await supabase.from('catalog_books').select('content').eq('code', b.code).maybeSingle();
+    const { data: row } = await supabase.from('catalog_books').select('content,genre,theme,author,publisher,year').eq('code', b.code).maybeSingle();
     const old = (row?.content ?? {}) as { guide?: { video?: string; en?: string; ko?: string }; lists?: Record<string, unknown[]> };
     if (['vocab', 'quiz', 'wr', 'ssent', 'sdlg'].some((k) => (old.lists?.[k]?.length ?? 0) > 0) && !window.confirm('이미 등록된 컨텐츠가 있어요. AI가 만든 내용으로 덮어쓸까요?\n(Guide 영상과 Book음원은 그대로 둬요)')) return;
-    const kind = b.genre === 'Nonfiction' ? 'N' : 'F'; const tier = tierOf(b.level);
-    const bank = WR_QUESTIONS.filter((x) => x[0] === kind && x[2] === tier).map((x) => ({ sec: x[1], q: x[4], qKo: x[5], st: WR_STARTERS.find((y) => y[0] === kind && y[1] === x[1] && y[2] === tier)?.[3] ?? '' }));
-    const base = { title: b.title, series: b.series, level: b.level, tier, genre: b.genre === 'Nonfiction' ? 'Nonfiction' : 'Fiction', text: s.book_text, summary: stripEv(s.summary), bank };
+    const tier = tierOf(b.level);
+    const base = { title: b.title, series: b.series, level: b.level, tier, genre: row?.genre === 'Nonfiction' ? 'Nonfiction' : 'Fiction', text: s.book_text, summary: stripEv(s.summary) } as Record<string, unknown>;
     const call = async <T,>(part: 'a' | 'b'): Promise<T> => { const { data, error } = await supabase.functions.invoke('book-content', { body: { ...base, part } }); if (error) throw new Error(await fnError(error)); return data as T; };
     setGenCode(b.code); setBusy(`『${b.title}』 컨텐츠를 만드는 중… ① Guide · Vocab · Quiz`);
     try {
-      const a = await call<{ guide: { en: string; ko: string }; vocab: unknown[]; quiz: unknown[]; dropped?: { quote: number } }>('a');
+      const a = await call<{ genre: string; theme: string; guide: { en: string; ko: string }; vocab: unknown[]; quiz: unknown[]; dropped?: { quote: number } }>('a');
+      const genre = a.genre === 'Nonfiction' ? 'Nonfiction' : 'Fiction'; const kind = genre === 'Nonfiction' ? 'N' : 'F';
+      base.genre = genre; base.bank = WR_QUESTIONS.filter((x) => x[0] === kind && x[2] === tier).map((x) => ({ sec: x[1], q: x[4], qKo: x[5], st: WR_STARTERS.find((y) => y[0] === kind && y[1] === x[1] && y[2] === tier)?.[3] ?? '' }));
       setBusy(`『${b.title}』 컨텐츠를 만드는 중… ② WRT Report · SPK`);
       const c = await call<{ wr: unknown[]; ssent: unknown[]; sdlg: unknown[]; dropped?: { hint: number } }>('b');
       const content = { ...(row?.content ?? {}), guide: { video: old.guide?.video ?? '', en: a.guide.en, ko: a.guide.ko }, lists: { ...(old.lists ?? {}), vocab: a.vocab, quiz: a.quiz, wr: c.wr, ssent: c.ssent, sdlg: c.sdlg } };
-      const { error } = await supabase.from('catalog_books').update({ content, updated_at: new Date().toISOString() }).eq('code', b.code);
+      const inf = (s.summary as Sum).info; const fill: Record<string, unknown> = { genre }; const filled: string[] = [`Genre ${genre}`];
+      const put = (col: string, label: string, v: unknown) => { if (v && !(row as Record<string, unknown> | null)?.[col]) { fill[col] = v; filled.push(label); } };
+      put('theme', 'Theme', a.theme); put('author', 'Author', inf?.author); put('publisher', 'Publisher', inf?.publisher); put('year', 'Year', /^\d{4}$/.test(inf?.year ?? '') ? +inf!.year : 0);
+      const { error } = await supabase.from('catalog_books').update({ ...fill, content, updated_at: new Date().toISOString() }).eq('code', b.code);
       if (error) throw new Error(error.message);
       setDone((d) => new Set(d).add(b.code));
-      setMsg({ t: 'ok', keep: true, s: `『${b.title}』 컨텐츠를 만들어 저장했어요. Vocab ${a.vocab.length} · Quiz ${a.quiz.length} · WRT Report ${c.wr.length} · SPK Sentence ${c.ssent.length} · SPK 대화문 ${c.sdlg.length}` + (a.dropped?.quote ? ` (근거 문장을 찾지 못한 Quiz ${a.dropped.quote}개는 인용을 비웠어요)` : '') + (c.dropped?.hint ? ` (Hint가 3개 미만인 WRT ${c.dropped.hint}개는 Book 컨텐츠에서 확인해 주세요)` : '') });
+      setMsg({ t: 'ok', keep: true, s: `『${b.title}』 컨텐츠를 만들어 저장했어요. Info 채움: ${filled.join(', ')} · Vocab ${a.vocab.length} · Quiz ${a.quiz.length} · WRT Report ${c.wr.length} · SPK Sentence ${c.ssent.length} · SPK 대화문 ${c.sdlg.length}` + (a.dropped?.quote ? ` (근거 문장을 찾지 못한 Quiz ${a.dropped.quote}개는 인용을 비웠어요)` : '') + (c.dropped?.hint ? ` (Hint가 3개 미만인 WRT ${c.dropped.hint}개는 Book 컨텐츠에서 확인해 주세요)` : '') });
     } catch (e) { setMsg({ t: 'err', s: '컨텐츠를 만들지 못했어요: ' + (e as Error).message }); } finally { setBusy(''); setGenCode(''); }
   }
   async function importFile(file?: File) {

@@ -21,6 +21,8 @@ const SYS_A = `${COMMON}
 
 Produce these keys:
 {
+ "genre": "Fiction if the book tells a story with characters and events, otherwise Nonfiction (facts, information, how things work, real people or places)",
+ "theme": "ONE short topic label in English, 1-3 words, e.g. Fall, Friendship, Animals, Cars (the book's main topic, from the text)",
  "guide": {"en": "3-5 simple sentences introducing the book to a student WITHOUT spoiling the ending", "ko": "Korean translation of the English text"},
  "vocab": [{"word": "", "pos": "NOUN|VERB|ADJECTIVE|ADVERB|PREPOSITION|PRONOUN|CONJUNCTION|OTHER", "meaning": "Korean meaning in this context", "def": "very simple English definition", "syn": "comma-separated similar words or empty", "ex": "an example sentence COPIED EXACTLY from the book text containing the word (or empty if none)", "exKo": "Korean translation of ex"}],
  "quiz": [{"q": "question in English", "a": "", "b": "", "c": "", "d": "", "ans": "a|b|c|d", "exp": "short Korean explanation of why the answer is right", "quote": "the sentence from the book text that proves the answer, copied EXACTLY"}]
@@ -87,7 +89,7 @@ Deno.serve(async (req) => {
       const vocab = arr(j.vocab).map((o) => ({ word: str(o.word), pos: POS.includes(str(o.pos).toUpperCase()) ? str(o.pos).toUpperCase() : 'OTHER', meaning: str(o.meaning), def: str(o.def), syn: str(o.syn), ex: inText(str(o.ex)) ? str(o.ex) : '', exKo: inText(str(o.ex)) ? str(o.exKo) : '' })).filter((o) => o.word && o.meaning);
       const quiz = arr(j.quiz).map((o) => ({ q: str(o.q), a: str(o.a), b: str(o.b), c: str(o.c), d: str(o.d), ans: ['a', 'b', 'c', 'd'].includes(str(o.ans).toLowerCase()) ? str(o.ans).toLowerCase() : '', exp: str(o.exp), quote: inText(str(o.quote)) ? str(o.quote) : '' })).filter((o) => o.q && o.a && o.b && o.c && o.d && o.ans);
       const g = (j.guide ?? {}) as Record<string, unknown>;
-      return json({ guide: { en: str(g.en), ko: str(g.ko) }, vocab, quiz, dropped: { quote: quiz.filter((x) => !x.quote).length } });
+      return json({ genre: str(j.genre) === 'Nonfiction' ? 'Nonfiction' : 'Fiction', theme: str(j.theme).slice(0, 40), guide: { en: str(g.en), ko: str(g.ko) }, vocab, quiz, dropped: { quote: quiz.filter((x) => !x.quote).length } });
     }
 
     const bank = Array.isArray(b.bank) ? b.bank.slice(0, 80).map((x: Record<string, string>) => `${str(x.sec)} | ${str(x.q)} | ${str(x.qKo)} | ${str(x.st)}`).join('\n') : '';
