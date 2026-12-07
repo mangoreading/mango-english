@@ -120,6 +120,7 @@ SSENT (speaking key sentences) - exactly COUNTS.ssent items
 
 const DEFAULTS = { 'content.common': COMMON, 'content.a': TASK_A, 'content.b': TASK_B };
 
+let lastStop = ''; let lastLen = 0;
 async function claude(key: string, body: Record<string, unknown>): Promise<string> {
   // 일시적인 오류(429 · 5xx · 529 과부하)는 잠깐 쉬었다가 두 번까지 다시 시도한다
   let last = '';
@@ -128,7 +129,7 @@ async function claude(key: string, body: Record<string, unknown>): Promise<strin
     let r: Response;
     try { r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, body: JSON.stringify({ model: MODEL, ...body }) }); }
     catch (e) { last = '네트워크 오류 ' + (e as Error).message; continue; }
-    if (r.ok) { const d = await r.json(); return (d.content ?? []).filter((c: { type?: string }) => c.type === 'text').map((c: { text?: string }) => c.text ?? '').join('\n').trim(); }
+    if (r.ok) { const d = await r.json(); const out = (d.content ?? []).filter((c: { type?: string }) => c.type === 'text').map((c: { text?: string }) => c.text ?? '').join('\n').trim(); lastStop = String(d.stop_reason ?? ''); lastLen = out.length; return out; }
     last = 'AI 응답 오류 ' + r.status + ' ' + (await r.text()).slice(0, 300);
     if (!(r.status === 429 || r.status === 529 || r.status >= 500)) break;
   }
@@ -139,7 +140,7 @@ const lastJson = (s: string) => { const all = [...s.matchAll(/\{[\s\S]*\}/g)]; c
 async function askJson(key: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
   let err: unknown;
   for (let t = 0; t < 2; t++) { try { return lastJson(await claude(key, body)); } catch (e) { err = e; if ((e as { status?: number }).status === 502 && /AI 응답 오류|네트워크/.test((e as Error).message)) break; } }
-  throw Object.assign(new Error('AI 답을 읽지 못했어요(형식 오류). 잠시 후 다시 눌러 주세요'), { status: 502, cause: err });
+  throw Object.assign(new Error(`AI 답을 읽지 못했어요(${lastStop || '알 수 없음'}, ${lastLen}자). 잠시 후 다시 눌러 주세요`), { status: 502, cause: err });
 }
 const str = (x: unknown) => (typeof x === 'string' ? x.trim() : '');
 const arr = (x: unknown): Record<string, unknown>[] => (Array.isArray(x) ? x.filter((o) => o && typeof o === 'object') as Record<string, unknown>[] : []);
