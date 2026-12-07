@@ -445,3 +445,4 @@ h3 + .mx-sec { border-top:0; padding-top:6px; }
 .mf-page .bs-busy.bs-busy-top{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:9999;min-width:340px;max-width:92vw;margin:0;border:1px solid #6ee7b7;border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.22);padding:14px 18px 16px;font-size:14px}
 .mf-page .bs-busy.bs-busy-top .bs-bar{border-radius:0 0 10px 10px}
 .bs-gen-prompt{background:#fff;color:#374151;border:1px solid #cbd5e1;border-radius:4px;padding:0 14px;height:36px;font-size:14px;cursor:pointer}.bs-gen-prompt:hover{background:#f1f5f9}
+.ct-wrs{cursor:pointer}.ct-wrs>div{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ct-wrs b{color:#888;margin-right:4px}
