@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import '../../mf/mf-pages.css';
 import { supabase } from '../../shared/supabase';
 import { WR_QUESTIONS, WR_STARTERS, tierOf } from '../../data/writingBank';
@@ -462,6 +462,13 @@ function GenPick({ title, again, onClose, onGo }: { title: string; again: boolea
     {GEN_ITEMS.map(([k, l]) => <label key={k}><input type="checkbox" checked={sel.has(k)} onChange={() => tg(k)} /> {l}</label>)}
     <div className="bs-gp-f"><button type="button" className="bs-btn" onClick={onClose}>취소</button><button type="button" className="bs-btn teal" disabled={!sel.size} onClick={() => onGo(sel)}>{again ? '다시 생성' : '생성'}</button></div></div></div>);
 }
+function AutoTa({ value, onChange, disabled }: { value: string; onChange: (v: string) => void; disabled?: boolean }) {
+  const r = useRef<HTMLTextAreaElement>(null);
+  const fit = () => { const e = r.current; if (e) { e.style.height = 'auto'; e.style.height = e.scrollHeight + 2 + 'px'; } };
+  useLayoutEffect(fit, [value]);
+  useEffect(() => { window.addEventListener('resize', fit); return () => window.removeEventListener('resize', fit); }, []);
+  return <textarea ref={r} rows={3} style={{ width: '100%', boxSizing: 'border-box', marginTop: 4, border: '1px solid var(--line)', borderRadius: 4, padding: 10, fontSize: 13, lineHeight: 1.55, fontFamily: 'ui-monospace,Menlo,Consolas,monospace', overflow: 'hidden', resize: 'none' }} value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} />;
+}
 function PromptPopup({ onClose }: { onClose: () => void }) {
   const [def, setDef] = useState<Record<string, string>>({}); const [val, setVal] = useState<Record<string, string>>({}); const [orig, setOrig] = useState<Record<string, string>>({});
   const [st, setSt] = useState('불러오는 중…'); const [saving, setSaving] = useState(false);
@@ -489,7 +496,7 @@ function PromptPopup({ onClose }: { onClose: () => void }) {
           <div key={k} style={{ marginBottom: 14 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><b>{title}</b><span className="muted" style={{ fontSize: 12, flex: 1 }}>{desc}</span>
               <button type="button" className="btn-gray bc-sm" disabled={val[k] === def[k]} onClick={() => setVal({ ...val, [k]: def[k] })}>기본값으로</button></div>
-            <textarea style={{ width: '100%', boxSizing: 'border-box', minHeight: k === 'content.common' ? 170 : 280, marginTop: 4, border: '1px solid var(--line)', borderRadius: 4, padding: 10, fontSize: 13, lineHeight: 1.55, fontFamily: 'ui-monospace,Menlo,Consolas,monospace' }} value={val[k] ?? ''} onChange={(e) => setVal({ ...val, [k]: e.target.value })} disabled={!def[k]} />
+            <AutoTa value={val[k] ?? ''} onChange={(v) => setVal({ ...val, [k]: v })} disabled={!def[k]} />
           </div>))}
       </div>
       <div className="bs-pf"><span className="muted">{st}</span><span style={{ display: 'flex', gap: 8 }}><button type="button" className="btn-gray" onClick={close}>닫기</button><button type="button" className="bs-ai" disabled={!dirty || saving} onClick={save}>저장</button></span></div>
