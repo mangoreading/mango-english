@@ -176,10 +176,11 @@ export function ListTab({ k, items, onChange, edit, genre = 'Fiction', level = '
       <td>{typeNo(n)}</td>
       <td className="l">{edit ? <>
         <select className="ct-in" value={it.sec ?? ''} onChange={(e) => set(i, 'sec', e.target.value)}><option value="">섹션 선택</option>{WR_SECTIONS.map((x, j) => <option key={x.id} value={x.id}>{j + 1}. {genre === 'Nonfiction' ? x.koN : x.ko}</option>)}</select>
-        {F(i, 'q', '질문(영어)')}{F(i, 'qKo', '질문(한글)')}{F(i, 'a', '답변 — Full sentence 형식의 Reference', true)}
+        {F(i, 'q', '질문(영어)')}{F(i, 'qKo', '질문(한글)')}
         <input className="ct-in" list={`st${i}`} placeholder="Sentence Starter (예: I like ____ because ____.)" value={it.st ?? ''} onChange={(e) => set(i, 'st', e.target.value)} /><datalist id={`st${i}`}>{sts.map((x) => <option key={x} value={x} />)}</datalist>
+        {F(i, 'a', '답변 — Full sentence 형식의 Reference', true)}
         {F(i, 'hint', 'Hint — 한 줄에 하나씩 (3~4개)', true)}</>
-        : <>{secName && <div className="ct-s">{secName}</div>}<div>{it.q}</div><div className="ct-s">{it.qKo}</div><div className="ct-ans">{it.a}</div>{it.st && <div className="ct-st">{it.st}</div>}{hints.length > 0 && <div className="ct-s">Hint: {hints.join(' / ')}</div>}</>}
+        : <div className="ct-wrv">{secName && <div className="ct-s">{secName}</div>}<div>{it.q}</div><div>{it.qKo}</div><div>{it.st}</div><div>{it.a}</div><div className="ct-s">{hints.length ? hints.join(' / ') : 'hint 없음'}</div></div>}
         {edit && (it.hint ?? '').trim() && (hints.length < 3 || hints.length > 4) ? <div className="hint bad">Hint {hints.length}개 (3~4개 권장)</div> : null}</td>
       <td>{sentCount(it.a ?? '')}</td></tr>); })}</tbody></table>;
   else body = <table className="ct-tb"><thead><tr><th /><th>No.</th><th>A : AI Tutor</th><th>B : 학생</th></tr></thead><tbody>
