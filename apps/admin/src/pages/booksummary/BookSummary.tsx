@@ -10,8 +10,13 @@ interface Char { name: string; role: 'main' | 'supporting'; desc: string }
 interface Place { name: string; desc: string }
 interface Info { title: string; author: string; illustrator: string; year: string; publisher: string; series: string; seriesOrder: string; readingLevel: string; pages?: string; note: string; sources: { title: string; url: string }[] }
 interface Report { checked: number; verdict: string; fixed: { at: string; was: string; now: string; why: string }[]; removed: { at: string; was: string; why: string }[]; added: { at: string; now: string; why: string }[]; skipped: number }
+/** 핵심 사건(Core Events): 책 전체에서 고른 이야기 뼈대 3~5개. 시나리오·SPK Model·WRT가 같은 뼈대를 쓴다. lines = 근거 줄 번호 범위, rank 1 = 가장 중요 */
+interface CoreEvent { id: string; en: string; ko: string; lines: [number, number]; kind: string; rank: number }
+interface CoreEvents { items: CoreEvent[]; tier: string; complete: boolean; note: string; issues: string[] }
+const CE_KINDS = ['problem', 'development', 'clue', 'climax', 'solution', 'ending', 'stage', 'topic'];
+const emptyCE = (): CoreEvents => ({ items: [], tier: '', complete: true, note: '', issues: [] });
 /** 근거 줄 번호: 모든 항목 끝에 [L12] 처럼 붙는다(Book Text의 줄 번호 = 비어 있지 않은 줄의 순서) */
-interface Sum { overview: string; characters: Char[]; relations: string[]; plot: { beginning: string; middle: string; end: string }; events: string[]; problem: { problem: string; attempts: string[]; solution: string }; clues: string[]; settings: Place[]; themes: string[]; details: string[]; quotes: string[]; vocab: string[]; patterns: string[]; textIssues: string[]; info?: Info; report?: Report; confReason?: string }
+interface Sum { overview: string; characters: Char[]; relations: string[]; plot: { beginning: string; middle: string; end: string }; events: string[]; problem: { problem: string; attempts: string[]; solution: string }; clues: string[]; settings: Place[]; themes: string[]; details: string[]; quotes: string[]; vocab: string[]; patterns: string[]; textIssues: string[]; info?: Info; report?: Report; confReason?: string; coreEvents?: CoreEvents }
 type Conf = '' | 'HIGH' | 'MEDIUM' | 'LOW';
 interface BookRow { code: string; title: string; series: string; level: string; lexile: number | null; genre?: string }
 interface Meta { confidence: Conf; audio_name: string; has_text: boolean; has_sum: boolean; updated_at: string }
@@ -153,7 +158,11 @@ export function BookSummary() {
       if (v.summary) { sum = fix(v.summary); sum.report = v.report; if (['HIGH', 'MEDIUM', 'LOW'].includes(String(v.confidence))) { conf = v.confidence as Conf; reason = v.confReason ?? ''; } const r = v.report; if (r) note += ` 검증: 고침 ${r.fixed.length} · 삭제 ${r.removed.length} · 추가 ${r.added.length}.`; }
     } catch (e) { note += ' (검증 단계 실패: ' + (e as Error).message + ' — 검증 전 요약이에요. [재생성]으로 다시 해 보세요.)'; if (conf === 'HIGH') conf = 'MEDIUM'; }
     try {
-      setBusy('③ 웹에서 책 정보를 확인하는 중…');
+      setBusy('③ 핵심 사건을 고르는 중… (이야기 뼈대 3~5개)');
+      const r = await call<{ coreEvents?: CoreEvents }>({ mode: 'events', summary: sum, genre: b.genre === 'Nonfiction' ? 'Nonfiction' : 'Fiction' }); if (r.coreEvents) sum.coreEvents = r.coreEvents;
+    } catch (e) { note += ' (핵심 사건 선정 실패: ' + (e as Error).message + ' — 요약 화면의 [핵심 사건 만들기]로 다시 해 보세요.)'; }
+    try {
+      setBusy('④ 웹에서 책 정보를 확인하는 중…');
       const r = await call<{ info?: Info }>({ mode: 'info' }); if (r.info) sum.info = r.info;
     } catch (e) { note += ' (책 정보 확인 실패: ' + (e as Error).message + ')'; }
     sum.confReason = conf === 'HIGH' ? '' : reason || (conf === 'MEDIUM' && /검증 단계 실패/.test(note) ? '검증 단계가 실패해 검증 전 요약이에요' : reason);
@@ -240,6 +249,11 @@ export function BookSummary() {
       setBusy(`『${b.title}』 책 정보를 웹에서 확인하는 중…`);
       try { const { data } = await supabase.functions.invoke('book-summary', { body: { mode: 'info', title: b.title, series: b.series, level: b.level, lexile: b.lexile } }); if (data?.info) { const n = data.info as Info; const o = (inf ?? {}) as Partial<Info>; inf = { ...n, ...Object.fromEntries(Object.entries(o).filter(([, v]) => v)) } as Info; await supabase.from('book_summaries').update({ summary: { ...(s.summary as Sum), info: inf } }).eq('code', b.code); } } catch { /* 책 정보 없이 계속 */ }
     }
+    if (['wr', 'scn', 'ssent'].some(has) && !(s.summary as Sum).coreEvents?.items?.length) { // 핵심 사건이 아직 없으면 먼저 골라 요약에 저장해 둔다(시나리오·SPK Model·WRT가 같은 뼈대를 쓴다)
+      setBusy(`『${b.title}』 핵심 사건을 고르는 중…`);
+      try { const { data, error } = await supabase.functions.invoke('book-summary', { body: { mode: 'events', title: b.title, series: b.series, level: b.level, lexile: b.lexile, genre: row?.genre === 'Nonfiction' ? 'Nonfiction' : 'Fiction', text: sentences(s.book_text), summary: s.summary } }); if (error) throw new Error(await fnError(error));
+        const ce = (data as { coreEvents?: CoreEvents })?.coreEvents; if (ce?.items?.length) { const ns = { ...(s.summary as Sum), coreEvents: ce }; await supabase.from('book_summaries').update({ summary: ns }).eq('code', b.code); (s as { summary: unknown }).summary = ns; base.summary = stripEv(ns); } } catch { /* 핵심 사건 없이 계속 */ }
+    }
     const needAny = ['guide', 'vocab', 'quiz', 'wr', 'ssent', 'sdlg'].some(has);
     try {
       // ① 장르 판별(짧게) ② 나머지는 항목별로 동시에 만든다 — 한 번에 오래 걸리지 않게
@@ -319,6 +333,19 @@ export function BookSummary() {
     } catch (e) { setMsg({ t: 'err', s: '가져오지 못했어요: ' + (e as Error).message }); }
   }
 
+  /** 저장된 요약에서 핵심 사건 3~5개를 (다시) 고른다 */
+  async function regenEvents() {
+    if (!book || busy) return; if (offline) return setMsg({ t: 'err', s: '서버에 연결된 상태에서만 만들 수 있어요.' });
+    if (!text || !hasSum(sum)) return setMsg({ t: 'err', s: '먼저 Book Text와 요약을 만들어 주세요.' });
+    if (sum.coreEvents?.items?.length && !window.confirm('이미 골라 둔 핵심 사건이 있어요. 새로 고르면 바뀌어요. 계속할까요?')) return;
+    setBusy('핵심 사건을 고르는 중…');
+    try {
+      const { data, error } = await supabase.functions.invoke('book-summary', { body: { mode: 'events', title: book.title, series: book.series, level: book.level, lexile: book.lexile, genre: book.genre === 'Nonfiction' ? 'Nonfiction' : 'Fiction', text: sentences(text), summary: sum } });
+      if (error) throw new Error(await fnError(error));
+      const ce = (data as { coreEvents?: CoreEvents })?.coreEvents; if (!ce?.items?.length) throw new Error('핵심 사건을 받지 못했어요');
+      const next = { ...sum, coreEvents: ce }; if (await persist(book.code, { text, sum: next, conf, audio, pf })) { setSum(next); setMsg({ t: 'ok', s: `핵심 사건 ${ce.items.length}개를 골랐어요.${ce.issues.length ? ' (확인할 점 ' + ce.issues.length + '건)' : ''}` }); }
+    } catch (er) { setMsg({ t: 'err', s: (er as Error).message }); } finally { setBusy(''); }
+  }
   const series = useMemo(() => [...new Set(books.map((b) => b.series).filter(Boolean))].sort(), [books]);
   const list = useMemo(() => { const q = ap.q.trim().toLowerCase(); const s = ap.series.trim().toLowerCase();
     return books.filter((b) => (!ap.level || b.level === ap.level) && (!s || b.series.toLowerCase().includes(s)) && (!q || (b.title + b.code).toLowerCase().includes(q)) && (!ap.conf || meta[b.code]?.confidence === ap.conf)); }, [books, meta, ap]);
@@ -398,6 +425,22 @@ export function BookSummary() {
                   : <><h5>Problem</h5><p>{shown.problem.problem ? <Ev s={shown.problem.problem} go={go} /> : <span className="muted">-</span>}</p>
                     {shown.problem.attempts.length > 0 && <><h5>Attempts</h5><ol>{shown.problem.attempts.map((x, i) => <li key={i}><Ev s={x} go={go} /></li>)}</ol></>}
                     <h5>Solution</h5><p>{shown.problem.solution ? <Ev s={shown.problem.solution} go={go} /> : <span className="muted">-</span>}</p></>}</>}
+              <h4>Core Events (핵심 사건){!e && <button type="button" className="bs-add" disabled={!!busy || !text} style={{ marginLeft: 10 }} onClick={regenEvents}>{shown.coreEvents?.items?.length ? '다시 고르기' : '핵심 사건 만들기'}</button>}</h4>
+              {e ? <>{(e.coreEvents?.items ?? []).map((x, i) => { const ce0 = e.coreEvents ?? emptyCE(); const setItems = (items: CoreEvent[]) => setEdit({ ...e, coreEvents: { ...ce0, items: items.map((y, k) => ({ ...y, id: `E${k + 1}` })) } });
+                const upd = (patch: Partial<CoreEvent>) => setItems(ce0.items.map((y, j) => (j === i ? { ...y, ...patch } : y)));
+                return <div className="bs-card" key={i}><div className="bs-row"><b>{x.id}</b>
+                  <select value={x.kind} onChange={(ev) => upd({ kind: ev.target.value })}>{CE_KINDS.map((k) => <option key={k}>{k}</option>)}</select>
+                  <input type="number" min={1} style={{ width: 70 }} title="근거 시작 줄" value={x.lines[0]} onChange={(ev) => upd({ lines: [Number(ev.target.value) || 1, x.lines[1]] })} />~<input type="number" min={1} style={{ width: 70 }} title="근거 끝 줄" value={x.lines[1]} onChange={(ev) => upd({ lines: [x.lines[0], Number(ev.target.value) || 1] })} />
+                  <input type="number" min={1} max={5} style={{ width: 60 }} title="중요도(1이 가장 중요)" value={x.rank} onChange={(ev) => upd({ rank: Number(ev.target.value) || 1 })} />
+                  <button type="button" onClick={() => setItems(ce0.items.filter((_, j) => j !== i))}>삭제</button></div>
+                  <textarea rows={2} placeholder="이 사건을 한 문장으로(영어, 원문에 있는 사실만)" value={x.en} onChange={(ev) => upd({ en: ev.target.value })} />
+                  <input placeholder="한국어" value={x.ko} onChange={(ev) => upd({ ko: ev.target.value })} /></div>; })}
+                <button type="button" className="bs-add" onClick={() => { const ce0 = e.coreEvents ?? emptyCE(); setEdit({ ...e, coreEvents: { ...ce0, items: [...ce0.items, { id: `E${ce0.items.length + 1}`, en: '', ko: '', lines: [1, 1], kind: 'stage', rank: ce0.items.length + 1 }] } }); }}>＋ 사건 추가</button></>
+                : shown.coreEvents?.items?.length ? <><ol className="bs-core">{shown.coreEvents.items.map((x) => <li key={x.id}><b>{x.id}</b> <i>{x.kind}</i> · 중요도 {x.rank} · <button type="button" className="bs-ev" title="Book Text에서 이 줄 보기" onClick={() => go(x.lines[0], x.lines[1])}>L{x.lines[0]}-{x.lines[1]}</button><br />{x.en}{x.ko && <><br /><span className="muted">{x.ko}</span></>}</li>)}</ol>
+                  <p className="muted">레벨별로 B·I는 4개, A는 5개까지 컨텐츠 생성에 써요. 모자라면 중요도가 낮은 것부터 빠져요.</p>
+                  {!shown.coreEvents.complete && <p style={{ color: '#b45309' }}>⚠ {shown.coreEvents.note || '원문이 이야기 끝까지 오지 않은 것 같아요'}</p>}
+                  {shown.coreEvents.issues.length > 0 && <details className="bs-rep"><summary>확인할 점 {shown.coreEvents.issues.length}건</summary><ul>{shown.coreEvents.issues.map((x, i) => <li key={i}>{x}</li>)}</ul></details>}</>
+                  : <span className="muted">아직 고르지 않았어요. [핵심 사건 만들기]를 눌러 주세요.</span>}
               {lst('Key Events', 'events', 12)}
               {lst('Clues & Reasoning', 'clues', 6, false)}
               <h4>Settings</h4>
