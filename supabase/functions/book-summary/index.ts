@@ -117,7 +117,7 @@ WHAT COUNTS AS A CORE EVENT
 - Fiction: the story's turning points, in this shape: (1) the problem or situation that starts the story, (2) the key discovery, clue or complication that moves it, (3) the biggest or most memorable scene (the climax or the funniest event), (4) how the problem ends (solution/ending). With 3 events merge (2) into (1) or (3); with 5 add a second development. If the book has no clear problem (a pattern or day-in-the-life story), choose the main stages of what the characters do, in order.
 - Nonfiction: the 3-5 main topics or key facts of the book, in text order, each a different part of the book (e.g. early history, the big invention, how it changed life, today). Not a list of small facts.
 - Skip trivia (a name, a size, a colour, a nickname) unless it is the key clue. A core event is something a child must know to retell the book.
-- Events are different from each other and do not share evidence lines. Together they reach the beginning, the middle AND the end of the story (the last event is how the book ends or its final topic). If the text seems to stop before the story ends, say so in "textComplete".
+- Events are spread over the book: no stretch of more than about a third of the book may be left without an event, so choose one event from the middle part as well. Events are different from each other and do not share evidence lines. Together they reach the beginning, the middle AND the end of the story (the last event is how the book ends or its final topic). If the text seems to stop before the story ends, say so in "textComplete".
 
 EACH EVENT: {"en": ONE plain sentence (at most 25 words) saying who did what or what the topic states, using only facts stated in the text and names exactly as spelled in the text; "ko": its Korean translation in short 해요체 (character names stay in English letters); "lines": [first, last] = the narrowest range of line numbers that state the event (at most 12 lines); "kind": one of problem | development | clue | climax | solution | ending | stage (Fiction), topic (Nonfiction); "rank": importance, 1 = the event that must never be missing, then 2, 3 ... (each number once)}.
 List the events in STORY ORDER (not in rank order).
@@ -292,9 +292,10 @@ Deno.serve(async (req) => {
       };
       const problems: string[] = [];
       const checkShape = (list: CE[]) => { const p: string[] = [];
-        if (list.length < lo || list.length > 5) p.push(`핵심 사건 ${list.length}개(권장 ${lo}~${cap})`);
+        if (list.length < lo || list.length > cap) p.push(`핵심 사건 ${list.length}개(이 레벨은 ${lo}~${cap}개만 쓰니, 가장 곁가지인 사건을 빼거나 이웃한 두 사건을 합쳐 ${cap}개 이하로)`);
         for (let i = 1; i < list.length; i++) if (list[i].lines[0] <= list[i - 1].lines[1]) p.push(`E${i}와 E${i + 1}의 근거 줄이 겹쳐요`);
         if (n >= 12 && list.length) { if (list[0].lines[0] > n * 0.5) p.push('첫 사건이 책 앞부분이 아니에요'); if (!cutGuess && list[list.length - 1].lines[1] < n * 0.7) p.push('마지막 사건이 책의 끝부분을 다루지 않아요'); if (list.length >= 3 && !list.some((e) => { const mid = (e.lines[0] + e.lines[1]) / 2; return mid > n * 0.25 && mid < n * 0.75; })) p.push('책 중간 부분을 다루는 사건이 없어요'); }
+        if (n >= 12 && list.length >= 2) { let prev = 0, worst = 0, wa = 0, wz = 0; for (const e of list) { const g = e.lines[0] - prev; if (g > worst) { worst = g; wa = prev + 1; wz = e.lines[0] - 1; } prev = e.lines[1]; } if (!cutGuess && n - prev > worst) { worst = n - prev; wa = prev + 1; wz = n; } if (worst > n * 0.4) p.push(`L${wa}~L${wz} 구간(책의 ${Math.round((worst / n) * 100)}%)에 사건이 하나도 없어요: 이 구간의 중요한 사건을 하나 넣어 주세요(다른 곁가지 사건을 빼서 개수는 유지)`); }
         return p; };
       let checks: Record<string, unknown>[] = [];
       try { checks = await verifyAll(items); } catch { /* 검증 호출이 실패하면 형태 검사만 한다 */ }
