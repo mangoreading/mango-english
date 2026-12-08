@@ -132,7 +132,7 @@ SSENT (speaking key sentences) - exactly COUNTS.ssent items
 const TASK_C = `Produce ONE speaking SCENARIO: the plan for a discussion between an AI teacher and a young student about THIS book. A real AI will lead the live conversation from this plan (the plan is the big flow; the AI fills in small details from the SUMMARY). The first few important turns are also shown to the student beforehand as a model conversation.
 
 OUTPUT: exactly one JSON object:
-{"scenario": {"opening": "", "openingKo": "", "turns": [{"phase": "", "type": "", "skill": "", "q": "", "qKo": "", "model": "", "modelKo": "", "keys": ["", ""], "alt": [""], "evidence": "L12-14", "easier": "", "follow": "", "hint": {"words": ["", "", ""], "frame": ""}, "inModel": false}], "closing": "", "closingKo": ""}}
+{"scenario": {"opening": "", "openingKo": "", "turns": [{"phase": "", "type": "", "skill": "", "q": "", "qKo": "", "model": "", "modelKo": "", "keys": ["", ""], "alt": [""], "open": false, "evidence": "L12-14", "easier": "", "follow": "", "hint": {"words": ["", "", ""], "frame": ""}, "inModel": false}], "closing": "", "closingKo": ""}}
 
 COUNTS.turns = number of turns (one turn = one AI question + one student answer; allowed +/-1). COUNTS.model_turns = how many turns have "inModel": true (they must be the most important, spread over the whole conversation, in the same order).
 
@@ -140,7 +140,14 @@ FLOW (in this order): warm-up (what the book is / who is in it) -> plot (events 
 - "phase": warmup | plot | problem | opinion | connect | askback.
 - "type": who | what | where | when | why | how | yesno | choice | feeling | opinion | personal | askback.
 - "skill": the main thing practised: understand (understand the question), short (short answer), sentence (answer in a full sentence), reason (give a reason), askback (ask a question).
-- LEVEL OF QUESTIONS by tier: B = mostly yes/no, choice and who/what with 1-6 word answers; I = who/what/why with one short sentence, a few reasons; A = also opinion, comparison and "what would you do?" with a sentence plus a reason. Questions get gradually harder; the first question is very easy.
+- COMPOSITION BY TIER (a discussion, not a quiz: the Quiz already checks the whole book, so do NOT try to cover every event; pick the most important ones and let "follow" questions reach other parts):
+   B (about 9 turns): 4 story/fact turns (mostly choice, yes/no or 1-6 word answers), 0-1 Why, 3 opinion/personal turns, then the askback turn. Few "inModel" turns (4).
+   I (about 12 turns): 6-7 story/fact turns, at most 2 Why turns, 3-4 opinion/personal turns, then the askback turn.
+   A (about 16 turns): about 8 story/fact turns, at most 3 Why turns, 4-5 opinion/comparison/"what would you do?" turns, then the askback turn.
+   Difficulty ramps up gently: the first 3-4 turns are choice, yes/no or one-word answers; full-sentence answers do not appear in more than 3 turns in a row. Opinion and personal turns come after the story turns and never need a fact from the book.
+- Every fact turn is about a concrete person, thing or event of the book (not "What is the book about?"); "model" must say exactly what the text says about THAT subject: never attach a general statement to one example (if the book says steam vehicles in general were hard to control, ask about "steam vehicles", not about one named vehicle).
+- "open": true for opinion, personal and askback turns (there is no single right answer; "model" is one example and no fact is checked); false for fact turns.
+- LEVEL OF QUESTIONS: B = who/what/yes-no/choice; I = who/what/why with one short sentence; A = also comparison and "what would you do?" with a sentence plus a reason. The first question is very easy.
 - "q": ONE short question the AI asks, naming its subject (no bare "it/they"), following the Rule 2 table for questions. "qKo": its Korean translation.
 - "model": the model STUDENT answer in ONE self-contained sentence or short answer (it names its subject), true to the book, following the Rule 2 table (lower half). It is what a good student says. "modelKo": Korean.
 - "keys": 1-3 lower-case content words (base form) that a correct answer must contain, taken from "model". "alt": 0-3 other full answers that are also correct (for open questions).
@@ -342,8 +349,10 @@ Deno.serve(async (req) => {
         if (keys.some((k) => !model.toLowerCase().includes(k.slice(0, Math.max(3, k.length - 2))))) bad.push(`턴 ${i + 1}: 인정 키워드가 모범 답에 없어요`);
         if (!str(h.frame).includes('____')) bad.push(`턴 ${i + 1}: 힌트 틀에 빈칸이 없어요`);
         if (keys.length && !words.some((w) => keys.some((k) => w.toLowerCase().includes(k.slice(0, Math.max(3, k.length - 2)))))) bad.push(`턴 ${i + 1}: 힌트 단어에 정답 단어가 없어요`);
-        return { n: i + 1, phase: str(o.phase), type: str(o.type), skill: str(o.skill), q: str(o.q), qKo: str(o.qKo), model, modelKo: str(o.modelKo), keys, alt: (Array.isArray(o.alt) ? o.alt : []).map(str).filter(Boolean).slice(0, 3), easier: str(o.easier), follow: str(o.follow), hint: { words, frame: str(h.frame) }, inModel: o.inModel === true };
+        return { n: i + 1, phase: str(o.phase), type: str(o.type), skill: str(o.skill), q: str(o.q), qKo: str(o.qKo), model, modelKo: str(o.modelKo), keys, alt: (Array.isArray(o.alt) ? o.alt : []).map(str).filter(Boolean).slice(0, 3), easier: str(o.easier), follow: str(o.follow), hint: { words, frame: str(h.frame) }, open: o.open === true, inModel: o.inModel === true };
       }).filter((t) => t.q && t.model);
+      { const fact = turns.filter((t) => !t.open).length, why = turns.filter((t) => !t.open && t.type === 'why').length, op = turns.filter((t) => t.open && t.type !== 'askback').length; const lim = ({ B: [3, 5, 1, 2, 4], I: [5, 8, 2, 3, 5], A: [7, 10, 3, 4, 6] } as Record<string, number[]>)[tier];
+        if (fact < lim[0] || fact > lim[1]) bad.push(`사실 턴 ${fact}개(권장 ${lim[0]}~${lim[1]})`); if (why > lim[2]) bad.push(`Why 턴 ${why}개(최대 ${lim[2]})`); if (op < lim[3] || op > lim[4]) bad.push(`의견·연결 턴 ${op}개(권장 ${lim[3]}~${lim[4]})`); }
       if (turns.length && turns[turns.length - 1].type !== 'askback') bad.push('마지막 턴이 되묻기(askback)가 아니에요');
       if (turns.some((t, i) => t.type === 'askback' && i < turns.length - 1)) bad.push('되묻기 턴이 마지막이 아니에요');
       return json({ scenario: { opening: str(sc.opening), openingKo: str(sc.openingKo), turns, closing: str(sc.closing), closingKo: str(sc.closingKo) }, issues: bad, usage: ctx.usage, engine });
