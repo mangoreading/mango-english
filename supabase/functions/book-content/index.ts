@@ -39,6 +39,7 @@ The book's Lexile (or AR) tells what NATIVE-speaking children can read. Korean E
 
 5) SPOILERS: Only the Guide must not reveal the ending or the solution. All other sections may use the full plot.
 
+7) KOREAN NAMES: in every Korean text (exp, meaning, exKo, qKo, aKo, guide ko) write character and book names as consistent sound transliterations (치킨 리킨, 헨니 페니, 코키 로키), the same way every time; never translate their meaning and never leave English letters. Write common nouns in Korean (henhouse = 닭장, never 헨하우스).
 6) QUOTES: The book text may be used only where a section says so (quiz "quote", and WRT/SPK sentences that are the student's own words are written fresh). Everything else is written in your own words.`;
 
 const TASK_A = `Produce these keys:
@@ -75,7 +76,8 @@ QUIZ - exactly COUNTS.quiz multiple-choice questions
 - Questions are short and direct (no multi-part or embedded questions); choices use the simplest possible words; follow the Rule 2 table (lower half of the range).
 - Always put the CORRECT answer in option "a" (the system shuffles the positions afterwards). Exactly one option is correct; the other three are plausible but clearly wrong according to the text.
 - "exp": Korean explanation of why the answer is correct, 2-3 simple sentences in friendly 해요 style. Use ONLY facts stated in the quote and the surrounding text: do not add feelings, preferences ("likes"), relationships (older/younger) or reasons the text does not state, and do not repeat the answer without a reason. Name characters consistently (Rule 3).
-- "quote": the SHORTEST passage (one sentence, or two or three consecutive sentences) from the BOOK TEXT that on its own proves the correct answer, copied EXACTLY as written (you may join consecutive sentences). It must contain the key information of the answer itself (for a "who" question the sentence must name or clearly show who; for a "why" question it must state the reason; for a "how it is solved" question it must show the key step). If the best sentence starts with "It", "He", "She" or "They", include the previous sentence so the reader knows who or what is meant. Do not use a line that only mentions the topic. For the ending / theme question quote the lines that show the ending. It may be an empty string only if truly nothing supports it (rare).`;
+- Answer options: each of a-d is a natural, complete phrase that fits the question grammatically (with its article, e.g. "The sky", not "Sky is falling"; a full sentence when the question asks "Why/What did…"). The four options must be similar in length: the correct one must NOT be clearly the longest.
+- "quote": the SHORTEST passage (one sentence, or two or three consecutive sentences) from the BOOK TEXT that on its own proves the correct answer, copied EXACTLY as written; it must be ONE continuous passage from the text (consecutive sentences only, never pieces from different places). It must contain the key information of the answer itself (for a "who" question the sentence must name or clearly show who; for a "why" question it must state the reason; for a "how it is solved" question it must show the key step). If the best sentence starts with "It", "He", "She" or "They", include the previous sentence so the reader knows who or what is meant. Do not use a line that only mentions the topic. For the ending / theme question quote the lines that show the ending. It may be an empty string only if truly nothing supports it (rare).`;
 
 const TASK_B = `You also receive WRITING QUESTION BANK: standard questions for this book's genre and tier, each with its section id (WR01 book intro, WR02 characters & setting (Nonfiction: subject & features), WR03 story summary (Nonfiction: key facts), WR04 most impressive part, WR05 my thoughts), a Korean translation and a standard sentence starter.
 
@@ -190,7 +192,7 @@ Deno.serve(async (req) => {
     const { data: prof } = await asUser.from('profiles').select('role').eq('id', u.user.id).maybeSingle();
     if (!prof || !['hq_admin', 'hq_editor'].includes(prof.role)) return json({ error: '본사 계정만 쓸 수 있어요' }, 403);
     const b = await req.json();
-    const ctx = newCtx(b.engine === 'openai' ? 'openai' : 'claude'); const engine = ctx.engine; if (['low', 'medium', 'high'].includes(String(b.effort))) ctx.effort = String(b.effort);
+    const ctx = newCtx(b.engine === 'openai' ? 'openai' : 'claude'); const engine = ctx.engine; ctx.effort = ['low', 'medium', 'high'].includes(String(b.effort)) ? String(b.effort) : (Array.isArray(b.only) && b.only.includes('wr') ? 'high' : 'medium'); // 규칙이 많은 WRT만 high, 나머지는 medium(속도·비용)
     const key = Deno.env.get(engine === 'openai' ? 'OPENAI_API_KEY' : 'ANTHROPIC_API_KEY');
     if (!key) return json({ error: (engine === 'openai' ? 'OPENAI_API_KEY' : 'ANTHROPIC_API_KEY') + ' 가 설정되어 있지 않아요' }, 500);
 
