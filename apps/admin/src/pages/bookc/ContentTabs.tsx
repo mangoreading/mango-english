@@ -174,6 +174,12 @@ export function ListTab({ k, items, onChange, edit, genre = 'Fiction', level = '
       {open.has(i) && <div className="ct-qb">{it.meaning && <div className="ct-s">{it.meaning}</div>}</div>}</div>));
   else if (k === 'sdlg' && compactSpk) body = vis.map(({ it, i }, n) => (
     <div className="ct-row ct-q" key={i} {...drag.row(n)}><div className="ct-qh"><Grip {...drag.handle(n)} /><b>{n + 1}</b><span><div>A: {it.a}</div><div className="ok">B: {it.b}</div></span></div></div>));
+  else if ((k === 'ssent' || k === 'sdlg') && full && !edit && fresh.size === 0) body = vis.map(({ it, i }, n) => { // 전체보기: 항목을 가로 표가 아니라 세로로 나열
+    const rows: [string, string, boolean][] = k === 'ssent'
+      ? [['A : AI Tutor (질문)', it.a, false], ['B : 학생 모범 답 (따라 말하기)', it.sentence, true], ['한글 번역', it.meaning, false], ['A : AI 반응', it.r, false]]
+      : [['A : AI Tutor (질문)', it.a, false], ['B : 학생 (답)', it.b, true]];
+    return <div className="ct-row ct-spkv" key={i} {...drag.row(n)}><div className="ct-spkh"><Grip {...drag.handle(n)} /><b>{n + 1}</b></div>
+      <div className="ct-spkb">{rows.map(([label, v, ok]) => <div key={label} className="ct-spkr"><span className="ct-spkl">{label}</span><span className={ok ? 'ok' : ''}>{v || '-'}</span></div>)}</div></div>; });
   else if (k === 'ssent') body = <table className="ct-tb"><thead><tr><th /><th>No.</th><th>A : AI Tutor (질문)</th><th>B : 학생 모범 답 (따라 말하기)</th><th>한글 번역</th><th>A : AI 반응</th></tr></thead><tbody>
     {vis.map(({ it, i }, n) => <tr className="ct-row" key={i} {...drag.row(n)}><td className="ct-tg">{rowTools(n, i)}</td><td>{n + 1}</td><td>{ed(i) ? F(i, 'a', '', true) : it.a}</td><td>{ed(i) ? F(i, 'sentence', '', true) : it.sentence}</td><td>{ed(i) ? F(i, 'meaning', '', true) : it.meaning}</td><td>{ed(i) ? F(i, 'r', '', true) : it.r}</td></tr>)}</tbody></table>;
   else if (k === 'wr') body = vis.map(({ it, i }, n) => { const hints = (it.hint ?? '').split(/\n|\//).map((x) => x.trim()).filter(Boolean); return (
@@ -197,7 +203,7 @@ export function ListTab({ k, items, onChange, edit, genre = 'Fiction', level = '
       <div className="ct-body">{body}{!vis.length && <div className="ct-empty">등록된 항목이 없어요. +New 를 눌러 입력해 보세요.</div>}</div>
       {k === 'wr' && <WrBank items={items} onChange={onChange} genre={genre} level={level} />}
       <button type="button" className="ct-new" onClick={() => { setFresh((f) => new Set(f).add(items.length)); onChange([...items, blank(k)]); setTimeout(() => document.querySelector('.ct-list .ct-body')?.lastElementChild?.scrollIntoView({ block: 'nearest' }), 50); }}>+New</button>
-      <p className="hint">{k === 'quiz' && !full ? '행을 클릭하면 보기와 정답이 펼쳐집니다. ' : ''}{compactSpk ? '행을 클릭하면 ' + (k === 'ssent' ? '한글 번역이 펼쳐집니다. ' : 'A·B 대화가 모두 보입니다(표는 전체보기). ') : ''}{k === 'wr' && !full ? '항목을 클릭하면 전체 내용이 펼쳐집니다. ' : ''}☰ 아이콘을 드래그하여 순서를 변경할 수 있습니다.{edit ? ' 지금은 목록 편집 중이에요.' : ''}</p>
+      <p className="hint">{k === 'quiz' && !full ? '행을 클릭하면 보기와 정답이 펼쳐집니다. ' : ''}{compactSpk ? '행을 클릭하면 ' + (k === 'ssent' ? '한글 번역이 펼쳐집니다. ' : 'A·B 대화가 보입니다(세로 상세는 전체보기). ') : ''}{k === 'wr' && !full ? '항목을 클릭하면 전체 내용이 펼쳐집니다. ' : ''}☰ 아이콘을 드래그하여 순서를 변경할 수 있습니다.{edit ? ' 지금은 목록 편집 중이에요.' : ''}</p>
     </div>
   );
 }
