@@ -185,7 +185,7 @@ export function BookSummary() {
     setMeta((m) => ({ ...m, [code]: { confidence: v.conf, audio_name: v.audio, has_text: !!v.text, has_sum: hasSum(v.sum), updated_at: now } })); setUpd(now); return true;
   }
   /** 요약 만들기 3단계: ① 줄 번호 근거가 붙은 요약 → ② 원문과 다시 대조(고침·삭제·추가) → ③ 웹에서 책 정보 확인(실패해도 요약은 유지) */
-  async function makeSummary(b: BookRow, t: string): Promise<{ sum: Sum; conf: Conf; note: string; fixes: Fix[] }> { let reason = '';
+  async function makeSummary(b: BookRow, t: string, prevInfo?: Info): Promise<{ sum: Sum; conf: Conf; note: string; fixes: Fix[] }> { let reason = '';
     const base = { title: b.title, series: b.series, level: b.level, lexile: b.lexile, text: sentences(t) };
     const call = async <T,>(body: Record<string, unknown>): Promise<T> => { const { data, error } = await supabase.functions.invoke('book-summary', { body: { ...base, ...body } }); if (error) throw new Error(await fnError(error)); return data as T; };
     setBusy('① 요약을 뽑는 중… (원문 줄마다 근거를 붙여요)');
@@ -202,8 +202,9 @@ export function BookSummary() {
       const r = await call<{ coreEvents?: CoreEvents }>({ mode: 'events', summary: sum, genre: b.genre === 'Nonfiction' ? 'Nonfiction' : 'Fiction' }); if (r.coreEvents) sum.coreEvents = r.coreEvents;
     } catch (e) { note += ' (핵심 사건 선정 실패: ' + (e as Error).message + ' — 요약 화면의 [핵심 사건 만들기]로 다시 해 보세요.)'; }
     try {
-      setBusy('④ 웹에서 책 정보를 확인하는 중…');
-      const r = await call<{ info?: Info }>({ mode: 'info' }); if (r.info) sum.info = r.info;
+      if (prevInfo?.author && prevInfo?.publisher && prevInfo?.year && prevInfo?.pages) sum.info = prevInfo; // 이미 확인한 책 정보는 다시 웹 검색하지 않는다(비용 절감)
+      else { setBusy('④ 웹에서 책 정보를 확인하는 중…');
+      const r = await call<{ info?: Info }>({ mode: 'info' }); if (r.info) sum.info = r.info; }
     } catch (e) { note += ' (책 정보 확인 실패: ' + (e as Error).message + ')'; }
     sum.confReason = conf === 'HIGH' ? '' : reason || (conf === 'MEDIUM' && /검증 단계 실패/.test(note) ? '검증 단계가 실패해 검증 전 요약이에요' : reason);
     return { sum, conf, note, fixes };
@@ -229,7 +230,7 @@ export function BookSummary() {
       try { const r = await proofread(book, t1); const a = applyProof(t1, r.fixes); tt = a.text; npf = { applied: a.applied, pending: a.pending, canonical: r.canonical, sttModel: npf.sttModel }; note += ` 이름·철자 ${a.applied.length}건을 자동 교정했고, 확인이 필요한 ${a.pending.length}건은 Book Text 보기에서 볼 수 있어요.`; }
       catch (e) { note += ` (웹 검색 교정은 건너뛰었어요: ${(e as Error).message})`; }
       setText(tt); setAudio(names); setFiles([]); setPf(npf); if (!(await persist(code, { text: tt, sum, conf, audio: names, pf: npf }))) return;
-      const r = await makeSummary(book, tt); npf = mergePending(npf, r.fixes, tt); setPf(npf);
+      const r = await makeSummary(book, tt, sum.info); npf = mergePending(npf, r.fixes, tt); setPf(npf);
       setSum(r.sum); setConf(r.conf); if (await persist(code, { text: tt, sum: r.sum, conf: r.conf, audio: names, pf: npf })) setMsg({ t: 'ok', s: 'Book Text와 요약을 만들어 저장했어요.' + note + r.note });
     } catch (e) { setMsg({ t: 'err', s: (e as Error).message }); } finally { setBusy(''); }
   }
@@ -239,7 +240,7 @@ export function BookSummary() {
     setBusy('요약을 다시 만드는 중…');
     try {
       const tr = trimRepeat(text); const cs = cleanSource(tr.cut ? tr.text : text, book.title); const tx = tr.cut || cs.clean?.removed.length ? cs.text : text; if (cs.clean?.title && !window.confirm(cs.clean.title.note + '\n\n그래도 요약을 다시 만들까요?')) { setBusy(''); return; } const np0: PF = { ...pf, ...(tr.cut ? { cleanup: tr.cut } : {}), clean: cs.clean ?? pf.clean }; // 같은 낭독이 두 번 들어 있으면 뒤쪽 반복을 먼저 뺀다
-      const r = await makeSummary(book, tx); const np = mergePending(np0, r.fixes, tx); setSum(r.sum); setConf(r.conf); setPf(np); if (tx !== text) setText(tx);
+      const r = await makeSummary(book, tx, sum.info); const np = mergePending(np0, r.fixes, tx); setSum(r.sum); setConf(r.conf); setPf(np); if (tx !== text) setText(tx);
       if (await persist(book.code, { text: tx, sum: r.sum, conf: r.conf, audio, pf: np })) setMsg({ t: 'ok', s: '요약을 다시 만들었어요.' + (cs.clean?.removed.length ? ` 이야기가 아닌 ${cs.clean.removed.length}줄(광고·안내 등)을 뺐어요.` : '') + (tr.cut ? ` 같은 낭독이 두 번 들어 있어 뒤쪽 ${tr.cut.count}줄(L${tr.cut.from}–${tr.cut.to})을 뺐어요.` : '') + r.note });
     }
     catch (e) { setMsg({ t: 'err', s: (e as Error).message }); } finally { setBusy(''); }
@@ -266,7 +267,7 @@ export function BookSummary() {
     for (const [i, b] of todo.entries()) {
       try {
         setBusy(`요약 만드는 중… ${i + 1}/${todo.length}`); const { data } = await supabase.from('book_summaries').select('book_text,audio_name,proofread').eq('code', b.code).maybeSingle();
-        const cs = cleanSource(data?.book_text ?? '', b.title); if (cs.clean?.title) { skipped.push(`${b.title}: ${cs.clean.title.note}`); continue; } const tx = cs.text; const pf0 = fixPF(data?.proofread); const r = await makeSummary(b, tx); const np = mergePending({ ...pf0, clean: cs.clean ?? pf0.clean }, r.fixes, tx); if (await persist(b.code, { text: tx, sum: r.sum, conf: r.conf, audio: data?.audio_name ?? '', pf: np })) ok++;
+        const cs = cleanSource(data?.book_text ?? '', b.title); if (cs.clean?.title) { skipped.push(`${b.title}: ${cs.clean.title.note}`); continue; } const tx = cs.text; const pf0 = fixPF(data?.proofread); const r = await makeSummary(b, tx, ((await supabase.from('book_summaries').select('summary').eq('code', b.code).maybeSingle()).data?.summary as Partial<Sum> | undefined)?.info); const np = mergePending({ ...pf0, clean: cs.clean ?? pf0.clean }, r.fixes, tx); if (await persist(b.code, { text: tx, sum: r.sum, conf: r.conf, audio: data?.audio_name ?? '', pf: np })) ok++;
       } catch (e) { setMsg({ t: 'err', s: `${b.title}: ${(e as Error).message}` }); break; }
     }
     setBusy(''); if (ok || skipped.length) setMsg({ t: skipped.length ? 'err' : 'ok', keep: true, s: `${ok}권의 요약을 만들었어요.` + (skipped.length ? ` 제목과 원문이 달라 보여 건너뛴 책: ${skipped.join(' / ')}` : '') }); if (sel) open(sel);
