@@ -279,10 +279,10 @@ Deno.serve(async (req) => {
     const genre = b.genre === 'Nonfiction' ? 'Nonfiction' : 'Fiction';
     const head = `Title: ${str(b.title).slice(0, 200)}\nSeries: ${str(b.series).slice(0, 200)}\nLevel: ${str(b.level)}  Lexile: ${Number(b.lexile) > 0 ? Number(b.lexile) + 'L' : 'not given'}  Tier: ${tier}  Genre: ${genre}`;
     // 레벨 구간별 생성 개수(프롬프트의 COUNTS)
-    const C = { B: { vocab: 15, quiz: 10, per: [1, 1, 3, 1, 1], rounds: 10, ssent: 4 }, I: { vocab: 18, quiz: 12, per: [1, 2, 4, 2, 1], rounds: 12, ssent: 5 }, A: { vocab: 20, quiz: 14, per: [2, 3, 6, 2, 2], rounds: 14, ssent: 6 } }[tier as 'B' | 'I' | 'A'];
+    const C = { B: { vocab: 15, quiz: 10, per: [1, 1, 3, 1, 1], rounds: 10, ssent: 6 }, I: { vocab: 18, quiz: 12, per: [1, 2, 4, 2, 1], rounds: 12, ssent: 8 }, A: { vocab: 20, quiz: 14, per: [2, 3, 6, 2, 2], rounds: 14, ssent: 10 } }[tier as 'B' | 'I' | 'A'];
     const counts: Record<string, unknown> = {};
     if (part === 'a') { if (want('vocab')) counts.vocab = Array.isArray(b.must) && b.must.length ? Math.min(25, b.must.length) : C.vocab + 3; if (want('quiz')) counts.quiz = C.quiz; }
-    else if (part === 'c') { counts.turns = { B: 9, I: 12, A: 16 }[tier as 'B' | 'I' | 'A']; counts.model_turns = { B: 4, I: 5, A: 6 }[tier as 'B' | 'I' | 'A']; }
+    else if (part === 'c') { counts.turns = { B: 9, I: 12, A: 16 }[tier as 'B' | 'I' | 'A']; counts.model_turns = { B: 6, I: 8, A: 10 }[tier as 'B' | 'I' | 'A']; }
     else { if (want('wr')) { counts.wr = C.per.reduce((x, y) => x + y, 0); counts.wr_per_section = { WR01: C.per[0], WR02: C.per[1], WR03: C.per[2], WR04: C.per[3], WR05: C.per[4] }; } if (want('sdlg') || want('ssent')) { counts.rounds = C.rounds; counts.ssent = C.ssent; } }
     const lines = L.map((s, i) => `[${i + 1}] ${s}`).join('\n');
     const STOP = new Set('that this with from they them their there then than have were been what when where which would could should about into over after before while again also very just only some many more most much such each other these those said says will shall can may might must not and the for but are was has had his her him she out off its our your you who how why all any one two three came went made got put let get ask asked like look make take back down here still even ever never always every both between because though through during until against along around across another being doing done going having having'.split(' '));
