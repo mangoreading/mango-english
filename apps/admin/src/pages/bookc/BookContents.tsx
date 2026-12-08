@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import '../../mf/mf-pages.css';
 import { supabase } from '../../shared/supabase';
+import { ScenarioTab, loadScnCodes, scnCodes } from './ScenarioTab';
 import { AudioTab, GuideTab, LIST_KEYS, ListTab, migrate, migrateAudio, migrateGuide, type AFile, type Guide, type Item, type ListKey } from './ContentTabs';
 
 /** 상품·컨텐츠 > Book/컨텐츠 — Book 목록과 컨텐츠 등록(Info·Guide·Vocab·음원·Quiz·WRT·SPK) 팝업.
@@ -11,12 +12,12 @@ interface Book {
   guide: Guide; audio: { files: AFile[] };
   lists: Record<ListKey, Item[]>;
 }
-type TabKey = 'info' | 'guide' | 'vocab' | 'audio' | 'quiz' | 'wr' | 'ssent' | 'sdlg';
-const TABS: [TabKey, string][] = [['info', 'Info'], ['guide', 'Guide'], ['vocab', 'Vocab'], ['audio', 'Book음원'], ['quiz', 'Quiz'], ['wr', 'WRT Report'], ['ssent', 'SPK Model'], ['sdlg', 'SPK 대화문']];
+type TabKey = 'info' | 'guide' | 'vocab' | 'audio' | 'quiz' | 'wr' | 'ssent' | 'scn';
+const TABS: [TabKey, string][] = [['info', 'Info'], ['guide', 'Guide'], ['vocab', 'Vocab'], ['audio', 'Book음원'], ['quiz', 'Quiz'], ['wr', 'WRT Report'], ['ssent', 'SPK Model'], ['scn', 'SPK 시나리오']];
 /** 목록 컬럼: dot = 등록 여부(●/○), 그 밖에는 등록된 개수 한 개 */
-const COLS: [TabKey, string, boolean][] = [['info', 'Info', true], ['guide', 'Guide', true], ['vocab', 'Vocab.', false], ['audio', '음원', true], ['quiz', 'Quiz', false], ['wr', 'WRT Report', false], ['ssent', 'SPK Model', false], ['sdlg', 'SPK 대화문', false]];
+const COLS: [TabKey, string, boolean][] = [['info', 'Info', true], ['guide', 'Guide', true], ['vocab', 'Vocab.', false], ['audio', '음원', true], ['quiz', 'Quiz', false], ['wr', 'WRT Report', false], ['ssent', 'SPK Model', false], ['scn', 'SPK 시나리오', true]];
 /** 목록 머리글: 길면 두 줄로 */
-const HEAD2: Partial<Record<TabKey, [string, string]>> = { wr: ['WRT', 'Report'], ssent: ['SPK', 'Model'], sdlg: ['SPK', '대화문'] };
+const HEAD2: Partial<Record<TabKey, [string, string]>> = { wr: ['WRT', 'Report'], ssent: ['SPK', 'Model'], scn: ['SPK', '시나리오'] };
 const LEVELS = ['PRE', '1-A', '1-B', '1-C', '1-D', '2-A', '2-B', '2-C', '2-D', '3-A', '3-B', '3-C', '3-D', '4-A', '4-B', '4-C', '4-D', '5-A', '5-B', '5-C', '5-D'];
 const KEY = 'mango-english-bookcontents-v1';
 const today = () => { const d = new Date(); return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`; };
@@ -26,7 +27,7 @@ const blankBook = (level = '1-A'): Book => ({ code: '', title: '', series: '', i
 const hasInfo = (b: Book) => !!(b.title && b.series && b.theme);
 const hasGuide = (b: Book) => !!(b.guide.video || b.guide.en || b.guide.ko);
 const hasAudio = (b: Book) => b.audio.files.length > 0;
-const count = (b: Book, k: TabKey): number => (k === 'info' ? +hasInfo(b) : k === 'guide' ? +hasGuide(b) : k === 'audio' ? +hasAudio(b) : b.lists[k as ListKey].length);
+const count = (b: Book, k: TabKey): number => (k === 'info' ? +hasInfo(b) : k === 'guide' ? +hasGuide(b) : k === 'audio' ? +hasAudio(b) : k === 'scn' ? +scnCodes.has(b.code) : b.lists[k as ListKey].length);
 const total = (b: Book) => COLS.reduce((t, [k]) => t + count(b, k), 0);
 
 const RAW: [string, string, string, string, string, number, number][] = [
@@ -83,7 +84,8 @@ export function BookContents() {
   const reload = async () => { const bs = await fetchAll(); if (bs) { setDb({ books: bs, series: [...new Set(bs.map((b) => b.series).filter(Boolean))].sort() }); setRemote('ok'); } else { setDb(load()); setRemote('off'); } };
   const [role, setRole] = useState<string>('');
   const [msg, setMsg] = useState<{ t: 'ok' | 'err'; s: string } | null>(null); // 가져오기 결과는 사라지지 않게 화면에 둔다
-  useEffect(() => { reload(); supabase.auth.getUser().then(async ({ data }) => { const id = data.user?.id; if (!id) return setRole('로그인 정보 없음'); const r = await supabase.from('profiles').select('role').eq('id', id).maybeSingle(); setRole(r.data?.role ?? '없음'); }); }, []);
+  const [, setScnTick] = useState(0);
+  useEffect(() => { reload(); loadScnCodes().then(() => setScnTick((x) => x + 1)); supabase.auth.getUser().then(async ({ data }) => { const id = data.user?.id; if (!id) return setRole('로그인 정보 없음'); const r = await supabase.from('profiles').select('role').eq('id', id).maybeSingle(); setRole(r.data?.role ?? '없음'); }); }, []);
   const [f, setF] = useState({ level: '', series: '', genre: '', empty: false, use: '', q: '' });
   const [ap, setAp] = useState(f);
   const [page, setPage] = useState(1); const [size, setSize] = useState(20);
@@ -169,7 +171,7 @@ function ContentsPopup({ remote, db, setDb, startCode, onClose, note }: { remote
   const [level, setLevel] = useState(first?.level ?? '1-A');
   const [orig, setOrig] = useState<string | null>(first ? first.code : null); // null = 새 책
   const [d, setD] = useState<Book>(first ? structuredClone(first) : blankBook('1-A'));
-  const [tab, setTab] = useState<TabKey>('info'); const tabsRef = useRef<HTMLDivElement>(null);
+  const [, setScnTick] = useState(0); const [tab, setTab] = useState<TabKey>('info'); const tabsRef = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState(false); // 목록 편집 중 여부
   useEffect(() => setEditing(false), [tab, orig]);
   const [page, setPage] = useState(1); const [err, setErr] = useState(''); const [newSeries, setNewSeries] = useState<string | null>(null);
@@ -243,10 +245,9 @@ function ContentsPopup({ remote, db, setDb, startCode, onClose, note }: { remote
         <section className="bc-col bc-ed"><h3>Book 컨텐츠 등록{!orig && <span className="muted" style={{ fontSize: 12, marginLeft: 8 }}>새 책</span>}</h3>
           <div className="bc-tabwrap"><button type="button" className="bc-arr" aria-label="이전 탭" onClick={() => tabsRef.current?.scrollBy({ left: -160, behavior: 'smooth' })}>‹</button><div className="bc-tabs" ref={tabsRef}>{TABS.map(([k, n]) => <button key={k} type="button" className={k === tab ? 'on' : ''} onClick={() => setTab(k)}>{n}</button>)}</div><button type="button" className="bc-arr" aria-label="다음 탭" onClick={() => tabsRef.current?.scrollBy({ left: 160, behavior: 'smooth' })}>›</button></div>
           <div className="bc-edit">{tab === 'info' ? info : tab === 'guide' ? <GuideTab g={d.guide} code={d.code} onChange={(g) => up('guide', g)} /> : tab === 'audio' ? <AudioTab files={d.audio.files} code={d.code} onChange={(files) => up('audio', { files })} />
-            : <ListTab genre={d.genre} level={d.level} k={tab as ListKey} items={d.lists[tab as ListKey]} edit={editing} onChange={(items) => up('lists', { ...d.lists, [tab]: items })} />}</div>
-          {tab !== 'info' && tab !== 'audio' && <div className="ct-actions">
-            {tab === 'sdlg' && <><button type="button" className="ct-b teal" onClick={() => note('SPK Test(저)는 연동 준비 중이에요.')}>SPK Test(저)</button><button type="button" className="ct-b teal" onClick={() => note('SPK Test(고)는 연동 준비 중이에요.')}>SPK Test(고)</button></>}
-            <button type="button" className="ct-b ai" onClick={() => note('AI 재생성은 Book Summary를 바탕으로 만들도록 연동 준비 중이에요.')}>AI 재생성</button>
+            : tab === 'scn' ? <ScenarioTab code={orig ?? d.code} onSaved={() => { loadScnCodes().then(() => setScnTick((x) => x + 1)); }} /> : <ListTab genre={d.genre} level={d.level} k={tab as ListKey} items={d.lists[tab as ListKey]} edit={editing} onChange={(items) => up('lists', { ...d.lists, [tab]: items })} />}</div>
+          {tab !== 'info' && tab !== 'audio' && tab !== 'scn' && <div className="ct-actions">
+                        <button type="button" className="ct-b ai" onClick={() => note('AI 재생성은 Book Summary를 바탕으로 만들도록 연동 준비 중이에요.')}>AI 재생성</button>
             {tab !== 'guide' && <button type="button" className="ct-b teal" onClick={() => setEditing(!editing)}>{editing ? '편집 완료' : '목록 편집'}</button>}</div>}
         </section>
       </div>
