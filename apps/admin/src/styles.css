@@ -264,10 +264,12 @@ h3 + .mx-sec { border-top:0; padding-top:6px; }
 .mf-page .bc-dot { color:#c9ced8; font-size:15px; } .mf-page .bc-dot.on { color:#444; }
 .mf-page .bc-view { background:#fff; border:1px solid var(--teal); color:var(--teal); border-radius:3px; padding:4px 10px; font-size:12px; }
 .mf-page .bc-sm { padding:6px 12px; white-space:nowrap; flex:none; }
-.mf-page .bc-modal { position:fixed; inset:0; z-index:100; background:#fff; display:flex; flex-direction:column; }
+/* 컨텐츠 관리 팝업: 뒤의 목록이 보이는 어두운 배경 위에 화면 크기에 맞춰 가로·세로가 늘어나는 창 */
+.mf-page .bc-ov { position:fixed; inset:0; z-index:100; background:rgba(15,20,35,.55); }
+.mf-page .bc-modal { position:absolute; top:5.5vh; bottom:3.5vh; left:3.5vw; right:3.5vw; background:#fff; display:flex; flex-direction:column; border-radius:4px; box-shadow:0 12px 40px rgba(0,0,0,.35); overflow:hidden; }
 .mf-page .bc-head { background:var(--navy); color:#fff; display:flex; justify-content:space-between; align-items:center; padding:0 22px; height:52px; font-size:17px; flex:none; }
 .mf-page .bc-head button { background:none; border:0; color:#fff; font-size:22px; }
-.mf-page .bc-body { flex:1; min-height:0; display:grid; grid-template-columns:230px minmax(0,1fr) minmax(420px,520px); gap:0; }
+.mf-page .bc-body { flex:1; min-height:0; display:grid; grid-template-columns:clamp(200px,11vw,260px) minmax(0,1fr) clamp(440px,30vw,760px); gap:0; }
 .mf-page .bc-col { padding:16px 18px; min-height:0; overflow-y:auto; border-right:1px solid var(--line); }
 .mf-page .bc-col h3 { margin:0 0 12px; font-size:18px; }
 .mf-page .bc-ed { border-right:0; display:flex; flex-direction:column; }
@@ -291,7 +293,7 @@ h3 + .mx-sec { border-top:0; padding-top:6px; }
 .mf-page .bc-fld textarea { height:56px; padding:8px 10px; resize:vertical; }
 .mf-page .bc-foot { flex:none; background:#eef1f6; border-top:1px solid var(--line); display:flex; align-items:center; gap:12px; padding:10px 22px; }
 .mf-page .bc-del { background:#555a66; color:#fff; border:0; border-radius:4px; padding:12px 26px; font-size:16px; font-weight:700; } .mf-page .bc-del:disabled { opacity:.4; }
-@media (max-width:1100px) { .mf-page .bc-body { grid-template-columns:1fr; overflow-y:auto; } }
+@media (max-width:1100px) { .mf-page .bc-body { grid-template-columns:1fr; overflow-y:auto; } .mf-page .bc-modal { top:8px; bottom:8px; left:8px; right:8px; } }
 
 /* ---- Book/컨텐츠: 첨부 화면에 맞춘 다듬기 ---- */
 .mf-page table.bc-t th.bc-h2 { line-height:1.25; white-space:nowrap; min-width:76px; }

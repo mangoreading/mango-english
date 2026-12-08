@@ -227,7 +227,7 @@ function ContentsPopup({ remote, db, setDb, startCode, onClose, note }: { remote
       <Row label="등록일"><div className="inl"><input readOnly value={d.updated || d.reg} /><span className="hint" style={{ whiteSpace: 'nowrap' }}>*Last Update</span></div></Row>
     </div>);
   return (
-    <div className="bc-modal" role="dialog" aria-modal="true" aria-label="컨텐츠 관리">
+    <div className="bc-ov"><div className="bc-modal" role="dialog" aria-modal="true" aria-label="컨텐츠 관리">
       <div className="bc-head"><b>컨텐츠 관리</b><button type="button" aria-label="닫기" onClick={tryClose}>✕</button></div>
       <div className="bc-body">
         <section className="bc-col bc-lv"><h3>Book Level/Series</h3>
@@ -251,7 +251,7 @@ function ContentsPopup({ remote, db, setDb, startCode, onClose, note }: { remote
         </section>
       </div>
       <div className="bc-foot"><button type="button" className="bc-del" disabled={!orig} onClick={remove}>삭제</button>{err && <span className="hint bad">{err}</span>}<span style={{ flex: 1 }} /><button type="button" className="btn-save" onClick={save}>저장</button></div>
-    </div>
+    </div></div>
   );
 }
 const Row = ({ label, children }: { label: string; children: React.ReactNode }) => <div className="frow"><div className="lab">{label}</div><div className="fv">{children}</div></div>;
