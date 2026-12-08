@@ -300,7 +300,7 @@ export function BookSummary() {
       if (Object.keys(rv).length) {
         setBusy(`『${b.title}』 만든 내용을 검수하는 중… (1~2분)`);
         try {
-          const r = await withRetry({ name: '검수', keys: [], run: () => call([], { mode: 'review', content: rv }) }) as unknown as { content: Record<string, unknown>; issues: { sec: string; n: number; problem: string; fixed: boolean }[] };
+          const r = await withRetry({ name: '검수', keys: [], run: async () => { try { return await call([], { mode: 'review', content: rv }); } catch { return await call([], { mode: 'review', content: rv, effort: 'low' }); } } }) as unknown as { content: Record<string, unknown>; issues: { sec: string; n: number; problem: string; fixed: boolean }[] };
           Object.assign(out, r.content);
           const nm: Record<string, string> = { guide: 'Guide', vocab: 'Vocab', quiz: 'Quiz', wr: 'WRT', sdlg: 'SPK 대화', ssent: 'SPK 문장', coverage: '커버리지', scenario: 'SPK 시나리오' };
           const fx = r.issues.filter((i) => i.fixed), rest = r.issues.filter((i) => !i.fixed);
