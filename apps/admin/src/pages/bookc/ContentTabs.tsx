@@ -119,7 +119,7 @@ export function AudioTab({ files, code, onChange }: { files: AFile[]; code: stri
 
 /* ============================ 목록 탭 ============================ */
 const blank = (k: ListKey): Item => ({ ...(k === 'vocab' ? { word: '', pos: 'NOUN', meaning: '', def: '', syn: '', ex: '', exKo: '' } : k === 'quiz' ? { q: '', a: '', b: '', c: '', d: '', ans: 'a', exp: '', quote: '' }
-  : k === 'ssent' ? { a: '', sentence: '', meaning: '' } : k === 'wr' ? { type: 'main', sec: '', q: '', qKo: '', a: '', aKo: '', st: '', hint: '' } : { a: '', b: '' }) });
+  : k === 'ssent' ? { a: '', sentence: '', meaning: '', r: '' } : k === 'wr' ? { type: 'main', sec: '', q: '', qKo: '', a: '', aKo: '', st: '', hint: '' } : { a: '', b: '' }) });
 
 interface ListProps { k: ListKey; items: Item[]; onChange: (i: Item[]) => void; edit: boolean; genre?: string; level?: string }
 
@@ -170,12 +170,12 @@ export function ListTab({ k, items, onChange, edit, genre = 'Fiction', level = '
     <div className="ct-row ct-q" key={i} {...drag.row(n)}><div className="ct-qh" onClick={() => !full && toggle(i)}><Grip {...drag.handle(n)} /><b>Q{n + 1}</b><span>{it.q}</span></div>
       {(full || open.has(i)) && <div className="ct-qb">{ABCD.map((c) => it[c] ? <div key={c} className={(it.ans || 'a') === c ? 'ok' : ''}>{c}. {it[c]}</div> : null)}{it.exp && <div className="ct-s">해설: {it.exp}</div>}{it.quote && <div className="ct-s q">인용: “{it.quote}”</div>}</div>}</div>));
   else if (k === 'ssent' && compactSpk) body = vis.map(({ it, i }, n) => (
-    <div className="ct-row ct-q" key={i} {...drag.row(n)}><div className="ct-qh" onClick={() => toggle(i)}><Grip {...drag.handle(n)} /><b>{n + 1}</b><span><div>A: {it.a || '-'}</div><div className="ok">B: {it.sentence}</div></span></div>
+    <div className="ct-row ct-q" key={i} {...drag.row(n)}><div className="ct-qh" onClick={() => toggle(i)}><Grip {...drag.handle(n)} /><b>{n + 1}</b><span><div>A: {it.a || '-'}</div><div className="ok">B: {it.sentence}</div>{it.r && <div>A: {it.r}</div>}</span></div>
       {open.has(i) && <div className="ct-qb">{it.meaning && <div className="ct-s">{it.meaning}</div>}</div>}</div>));
   else if (k === 'sdlg' && compactSpk) body = vis.map(({ it, i }, n) => (
     <div className="ct-row ct-q" key={i} {...drag.row(n)}><div className="ct-qh"><Grip {...drag.handle(n)} /><b>{n + 1}</b><span><div>A: {it.a}</div><div className="ok">B: {it.b}</div></span></div></div>));
-  else if (k === 'ssent') body = <table className="ct-tb"><thead><tr><th /><th>No.</th><th>A : AI Tutor (질문)</th><th>B : 학생 모범 답 (따라 말하기)</th><th>한글 번역</th></tr></thead><tbody>
-    {vis.map(({ it, i }, n) => <tr className="ct-row" key={i} {...drag.row(n)}><td className="ct-tg">{rowTools(n, i)}</td><td>{n + 1}</td><td>{ed(i) ? F(i, 'a', '', true) : it.a}</td><td>{ed(i) ? F(i, 'sentence', '', true) : it.sentence}</td><td>{ed(i) ? F(i, 'meaning', '', true) : it.meaning}</td></tr>)}</tbody></table>;
+  else if (k === 'ssent') body = <table className="ct-tb"><thead><tr><th /><th>No.</th><th>A : AI Tutor (질문)</th><th>B : 학생 모범 답 (따라 말하기)</th><th>한글 번역</th><th>A : AI 반응</th></tr></thead><tbody>
+    {vis.map(({ it, i }, n) => <tr className="ct-row" key={i} {...drag.row(n)}><td className="ct-tg">{rowTools(n, i)}</td><td>{n + 1}</td><td>{ed(i) ? F(i, 'a', '', true) : it.a}</td><td>{ed(i) ? F(i, 'sentence', '', true) : it.sentence}</td><td>{ed(i) ? F(i, 'meaning', '', true) : it.meaning}</td><td>{ed(i) ? F(i, 'r', '', true) : it.r}</td></tr>)}</tbody></table>;
   else if (k === 'wr') body = vis.map(({ it, i }, n) => { const hints = (it.hint ?? '').split(/\n|\//).map((x) => x.trim()).filter(Boolean); return (
     <div className="ct-row ct-card ct-wrc" key={i} {...drag.row(n)}><div className="ct-ch">{rowTools(n, i)}<b>{n + 1}</b></div>
       {ed(i) ? <>

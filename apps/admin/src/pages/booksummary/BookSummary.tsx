@@ -255,8 +255,8 @@ export function BookSummary() {
       if (has('guide') || has('vocab')) jobs.push({ name: 'Guide·Vocab', keys: ['guide', 'vocab'], run: () => call(['guide', 'vocab']) });
       if (has('quiz')) jobs.push({ name: 'Quiz', keys: ['quiz'], run: () => call(['quiz']) });
       if (has('wr')) jobs.push({ name: 'WRT Report', keys: ['wr'], run: () => call(['wr'], { bank }) });
-      if (has('scn')) jobs.push({ name: 'SPK 시나리오', keys: ['scenario'], run: () => call(['scn']) });
-      if (has('ssent') || has('sdlg')) jobs.push({ name: 'SPK', keys: ['sdlg', 'ssent'], run: () => call(['sdlg', 'ssent']) });
+      if (has('scn') || has('ssent')) jobs.push({ name: 'SPK 시나리오', keys: ['scenario'], run: () => call(['scn']) });
+      if (has('sdlg')) jobs.push({ name: 'SPK', keys: ['sdlg'], run: () => call(['sdlg']) }); // SPK Model(ssent)은 시나리오의 모델 턴에서 만든다
       let finished = 0; const total = jobs.length;
       if (total) setBusy(`『${b.title}』 컨텐츠를 만드는 중… 0/${total} 완료`);
       const withRetry = async (jb: Job) => { try { return await jb.run(); } catch { await new Promise((r) => setTimeout(r, 5000)); return await jb.run(); } }; // 일시적인 실패(서버 혼잡·시간 초과)는 한 번 더 자동으로 시도한다
@@ -273,8 +273,7 @@ export function BookSummary() {
       if (has('quiz') && ok('Quiz') && out.quiz) rv.quiz = out.quiz;
       if (has('wr') && ok('WRT Report') && out.wr) rv.wr = out.wr;
       if (has('sdlg') && ok('SPK') && out.sdlg) rv.sdlg = out.sdlg;
-      if (has('ssent') && ok('SPK') && out.ssent) rv.ssent = out.ssent;
-      if (has('scn') && ok('SPK 시나리오') && out.scenario) rv.scenario = out.scenario;
+      if ((has('scn') || has('ssent')) && ok('SPK 시나리오') && out.scenario) rv.scenario = out.scenario;
       if (Object.keys(rv).length) {
         setBusy(`『${b.title}』 만든 내용을 검수하는 중… (1~2분)`);
         try {
@@ -288,13 +287,13 @@ export function BookSummary() {
       const g = (out.guide ?? {}) as { en?: string; ko?: string };
       const lists: Record<string, unknown[]> = { ...(old.lists ?? {}) };
       if (has('vocab') && ok('Guide·Vocab')) lists.vocab = (out.vocab as unknown[]) ?? []; if (has('quiz') && ok('Quiz')) lists.quiz = (out.quiz as unknown[]) ?? [];
-      if (has('wr') && ok('WRT Report')) lists.wr = (out.wr as unknown[]) ?? []; if (has('ssent') && ok('SPK')) lists.ssent = (out.ssent as unknown[]) ?? []; if (has('sdlg') && ok('SPK')) lists.sdlg = (out.sdlg as unknown[]) ?? [];
+      if (has('wr') && ok('WRT Report')) lists.wr = (out.wr as unknown[]) ?? []; if (has('ssent') && ok('SPK 시나리오')) lists.ssent = (((out.scenario as { turns?: { inModel?: boolean; q: string; model: string; modelKo: string; react?: string }[] } | undefined)?.turns) ?? []).filter((t) => t.inModel).map((t) => ({ a: t.q, sentence: t.model, meaning: t.modelKo, r: t.react ?? '' })); if (has('sdlg') && ok('SPK')) lists.sdlg = (out.sdlg as unknown[]) ?? [];
       const content = { ...(row?.content ?? {}), guide: has('guide') && ok('Guide·Vocab') ? { video: old.guide?.video ?? '', en: g.en ?? '', ko: g.ko ?? '' } : (old.guide ?? { video: '', en: '', ko: '' }), lists };
       const a = (has('guide') || has('vocab') || has('quiz')) ? { theme } : null;
       const fill: Record<string, unknown> = a ? { genre } : {}; const filled: string[] = [];
       const put = (col: string, label: string, v: unknown) => { if (v && !(row as Record<string, unknown> | null)?.[col]) { fill[col] = v; filled.push(label); } };
       put('theme', 'Theme', a?.theme); if (has('info')) { put('author', 'Author', inf?.author); put('publisher', 'Publisher', inf?.publisher); put('pages', 'Pages', /^\d{1,4}$/.test(inf?.pages ?? '') ? +inf!.pages! : 0); put('year', 'Year', /^\d{4}$/.test(inf?.year ?? '') ? +inf!.year : 0); }
-      if (has('scn') && ok('SPK 시나리오') && out.scenario) { const { error: se } = await supabase.from('book_scenarios').upsert({ code: b.code, scenario: out.scenario, updated_at: new Date().toISOString() }); if (se) failed.push('SPK 시나리오 저장: ' + se.message); }
+      if ((has('scn') || has('ssent')) && ok('SPK 시나리오') && out.scenario) { const { error: se } = await supabase.from('book_scenarios').upsert({ code: b.code, scenario: out.scenario, updated_at: new Date().toISOString() }); if (se) failed.push('SPK 시나리오 저장: ' + se.message); }
       const { error } = await supabase.from('catalog_books').update({ ...fill, content, updated_at: new Date().toISOString() }).eq('code', b.code);
       if (error) throw new Error(error.message);
       if (jobs.length && failed.length < jobs.length) setDone((d) => new Set(d).add(b.code));
@@ -492,7 +491,7 @@ const PROMPT_BOXES: [string, string, string][] = [
   ['content.a', '② Guide · Vocab · Quiz', '첫 번째 호출: Info(Genre·Theme)와 Guide, Vocab, Quiz를 만드는 지시와 출력 형식.'],
   ['content.b', '③ WRT Report · SPK Model · SPK 대화문', '두 번째 호출: WRT Report(질문 은행에서 선택, 하나의 Book Report로 이어지는 답변·Sentence Starter·Hint), SPK Model, SPK 대화문을 만드는 지시와 출력 형식.'],
 ];
-const GEN_ITEMS: [string, string][] = [['info', 'Info (저자·출판사·연도·쪽수)'], ['guide', 'Guide'], ['vocab', 'Vocab'], ['quiz', 'Quiz'], ['wr', 'WRT Report'], ['ssent', 'SPK Model'], ['sdlg', 'SPK 대화문'], ['scn', 'SPK 시나리오(AI 토론용)']];
+const GEN_ITEMS: [string, string][] = [['info', 'Info (저자·출판사·연도·쪽수)'], ['guide', 'Guide'], ['vocab', 'Vocab'], ['quiz', 'Quiz'], ['wr', 'WRT Report'], ['ssent', 'SPK Model (시나리오의 모델 대화)'], ['sdlg', 'SPK 대화문'], ['scn', 'SPK 시나리오(AI 토론용)']];
 function GenPick({ title, again, onClose, onGo }: { title: string; again: boolean; onClose: () => void; onGo: (s: Set<string>) => void }) {
   const [sel, setSel] = useState<Set<string>>(new Set(GEN_ITEMS.map((x) => x[0])));
   const tg = (k: string) => setSel((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
