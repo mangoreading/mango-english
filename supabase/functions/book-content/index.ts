@@ -5,8 +5,8 @@ import { createClient } from 'jsr:@supabase/supabase-js@2';
 const MODEL = Deno.env.get('BOOK_CONTENT_MODEL') ?? Deno.env.get('BOOK_SUMMARY_MODEL') ?? 'claude-sonnet-5-5';
 const OPENAI_MODEL = Deno.env.get('OPENAI_TEXT_MODEL') ?? 'gpt-6.2-sol';
 const OPENAI_EFFORT = Deno.env.get('OPENAI_REASONING_EFFORT') ?? 'low';
-let engine: 'claude' | 'openai' = 'claude'; // 요청마다 정해진다(기본 Claude). 비교 시험용으로 openai 도 쓸 수 있다
-const usage = { calls: 0, input: 0, output: 0, reasoning: 0 }; // 호출 토큰 사용량(비용 계산용)
+type Ctx = { engine: 'claude' | 'openai'; usage: { calls: number; input: number; output: number; reasoning: number } }; // 요청마다 따로 쓴다(동시에 여러 요청이 와도 섞이지 않게)
+const newCtx = (engine: 'claude' | 'openai'): Ctx => ({ engine, usage: { calls: 0, input: 0, output: 0, reasoning: 0 } });
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
 const POS = ['NOUN', 'VERB', 'ADJECTIVE', 'ADVERB', 'PREPOSITION', 'PRONOUN', 'CONJUNCTION', 'OTHER'];
@@ -126,7 +126,9 @@ const DEFAULTS = { 'content.common': COMMON, 'content.a': TASK_A, 'content.b': T
 
 let lastStop = ''; let lastLen = 0; let reqStart = Date.now();
 const elapsed = () => Date.now() - reqStart; // 서버 제한(약 150초)을 넘기지 않도록 재시도 전에 경과 시간을 본다
-async function callClaude(key: string, body: Record<string, unknown>): Promise<string> {
+async function callClaude(key: string, rawBody: Record<string, unknown>): Promise<string> {
+  const { ctx, ...body } = rawBody as Record<string, unknown> & { ctx: Ctx };
+  const usage = ctx.usage;
   // 일시적인 오류(429 · 5xx · 529 과부하)는 잠깐 쉬었다가 두 번까지 다시 시도한다
   let last = '';
   for (let t = 0; t < 3; t++) {
@@ -140,7 +142,9 @@ async function callClaude(key: string, body: Record<string, unknown>): Promise<s
   }
   throw Object.assign(new Error(last), { status: 502 });
 }
-async function callOpenAI(key: string, body: Record<string, unknown>): Promise<string> {
+async function callOpenAI(key: string, rawBody: Record<string, unknown>): Promise<string> {
+  const { ctx, ...body } = rawBody as Record<string, unknown> & { ctx: Ctx };
+  const usage = ctx.usage;
   const msgs = (body.messages ?? []) as { content: string }[];
   const req: Record<string, unknown> = { model: OPENAI_MODEL, instructions: body.system, input: msgs.map((m) => m.content).join('\n\n'), max_output_tokens: Number(body.max_tokens ?? 8000) + 8000, reasoning: { effort: OPENAI_EFFORT } };
   let last = '';
@@ -162,7 +166,7 @@ async function callOpenAI(key: string, body: Record<string, unknown>): Promise<s
   }
   throw Object.assign(new Error(last), { status: 502 });
 }
-const claude = (key: string, body: Record<string, unknown>) => (engine === 'openai' ? callOpenAI(key, body) : callClaude(key, body));
+const claude = (key: string, body: Record<string, unknown>) => ((body.ctx as Ctx).engine === 'openai' ? callOpenAI(key, body) : callClaude(key, body));
 const lastJson = (s: string) => { const all = [...s.matchAll(/\{[\s\S]*\}/g)]; const m = all.length ? all[all.length - 1][0] : ''; if (!m) throw Object.assign(new Error('AI 답을 읽지 못했어요'), { status: 502 }); return JSON.parse(m); };
 /** AI 답을 받아 JSON 으로 읽는다. 읽지 못하면(중간에 끊김·형식 오류) 한 번 더 시도한다 */
 async function askJson(key: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -186,7 +190,7 @@ Deno.serve(async (req) => {
     const { data: prof } = await asUser.from('profiles').select('role').eq('id', u.user.id).maybeSingle();
     if (!prof || !['hq_admin', 'hq_editor'].includes(prof.role)) return json({ error: '본사 계정만 쓸 수 있어요' }, 403);
     const b = await req.json();
-    engine = b.engine === 'openai' ? 'openai' : 'claude'; usage.calls = 0; usage.input = 0; usage.output = 0; usage.reasoning = 0;
+    const ctx = newCtx(b.engine === 'openai' ? 'openai' : 'claude'); const engine = ctx.engine;
     const key = Deno.env.get(engine === 'openai' ? 'OPENAI_API_KEY' : 'ANTHROPIC_API_KEY');
     if (!key) return json({ error: (engine === 'openai' ? 'OPENAI_API_KEY' : 'ANTHROPIC_API_KEY') + ' 가 설정되어 있지 않아요' }, 500);
 
@@ -219,17 +223,17 @@ Deno.serve(async (req) => {
     if (only.length) { const keys = part === 'b' ? [...(only.includes('wr') ? ['report', 'wr'] : []), ...(only.includes('sdlg') || only.includes('ssent') ? ['sdlg', 'ssent'] : [])] : only; user += `\n\nPRODUCE ONLY THESE JSON KEYS and omit every other key from the output: ${keys.join(', ')}. Ignore the instructions for the keys you are not asked to produce.`; }
 
     if (part === 'a') {
-      const j = await askJson(key, { max_tokens: 12000, system: SYS_A, messages: [{ role: 'user', content: user }] });
+      const j = await askJson(key, { max_tokens: 12000, system: SYS_A, messages: [{ role: 'user', content: user }], ctx });
       const vocab = arr(j.vocab).map((o) => ({ word: str(o.word), pos: POS.includes(str(o.pos).toUpperCase()) ? str(o.pos).toUpperCase() : 'OTHER', meaning: str(o.meaning), def: str(o.def), syn: str(o.syn), ex: str(o.ex), exKo: str(o.exKo) })).filter((o) => o.word && o.meaning);
       // 정답은 항상 a 에 두게 했으므로, 서버가 보기 순서를 섞고 정답 글자를 정한다
       const quiz = arr(j.quiz).map((o) => { const opts = [str(o.a), str(o.b), str(o.c), str(o.d)]; const ok = opts[0]; for (let i = 3; i > 0; i--) { const k = Math.floor(Math.random() * (i + 1)); [opts[i], opts[k]] = [opts[k], opts[i]]; } return { q: str(o.q), a: opts[0], b: opts[1], c: opts[2], d: opts[3], ans: ['a', 'b', 'c', 'd'][opts.indexOf(ok)], exp: str(o.exp), quote: inText(str(o.quote)) ? str(o.quote) : '', _ok: !!ok }; }).filter((o) => o.q && o.a && o.b && o.c && o.d && o._ok).map(({ _ok, ...r }) => r);
       const g = (j.guide ?? {}) as Record<string, unknown>;
-      return json({ genre: str(j.genre) === 'Nonfiction' ? 'Nonfiction' : 'Fiction', theme: str(j.theme).slice(0, 40), guide: { en: str(g.en), ko: str(g.ko) }, vocab, quiz, dropped: { quote: quiz.filter((x) => !x.quote).length }, usage, engine });
+      return json({ genre: str(j.genre) === 'Nonfiction' ? 'Nonfiction' : 'Fiction', theme: str(j.theme).slice(0, 40), guide: { en: str(g.en), ko: str(g.ko) }, vocab, quiz, dropped: { quote: quiz.filter((x) => !x.quote).length }, usage: ctx.usage, engine });
     }
 
     const bank = Array.isArray(b.bank) ? b.bank.slice(0, 80).map((x: Record<string, string>) => `${str(x.sec)} | ${str(x.q)} | ${str(x.qKo)} | ${str(x.st)}`).join('\n') : '';
     if (want('wr')) user += `\n\nWRITING QUESTION BANK (sec | question | Korean | standard starter):\n${bank}`;
-    const j = await askJson(key, { max_tokens: 12000, system: SYS_B, messages: [{ role: 'user', content: user }] });
+    const j = await askJson(key, { max_tokens: 12000, system: SYS_B, messages: [{ role: 'user', content: user }], ctx });
     const wr = arr(j.wr).map((o) => {
       let hint = (Array.isArray(o.hint) ? o.hint : String(o.hint ?? '').split('/')).map((x) => str(x)).filter(Boolean).slice(0, 4);
       return { type: 'main', sec: /^WR0[1-5]$/.test(str(o.sec)) ? str(o.sec) : '', q: str(o.q), qKo: str(o.qKo), a: str(o.a), aKo: str(o.aKo), st: str(o.st), hint: hint.join(' / '), _n: hint.length };
@@ -237,7 +241,7 @@ Deno.serve(async (req) => {
     const sdlg = arr(j.sdlg).map((o) => ({ a: str(o.a), b: str(o.b) })).filter((o) => o.a && o.b);
     const bset = new Set(sdlg.map((x) => norm(x.b))); // SPK Sentence 는 대화문 속 학생(B) 문장에서만 고른다
     const ssent = arr(j.ssent).map((o) => ({ sentence: str(o.sentence), meaning: str(o.meaning) })).filter((o) => bset.has(norm(o.sentence)) && o.meaning);
-    return json({ wr: wr.map(({ _n, ...r }) => r), ssent, sdlg, dropped: { hint: wr.filter((x) => x._n < 3).length }, usage, engine });
+    return json({ wr: wr.map(({ _n, ...r }) => r), ssent, sdlg, dropped: { hint: wr.filter((x) => x._n < 3).length }, usage: ctx.usage, engine });
   } catch (e) {
     const err = e as Error & { status?: number };
     return json({ error: err.message ?? String(e) }, err.status ?? 500);
