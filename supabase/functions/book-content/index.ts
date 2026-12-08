@@ -39,7 +39,7 @@ The book's Lexile (or AR) tells what NATIVE-speaking children can read. Korean E
 
 5) SPOILERS: Only the Guide must not reveal the ending or the solution. All other sections may use the full plot.
 
-7) KOREAN NAMES: in every Korean text (exp, meaning, exKo, qKo, aKo, guide ko) write character and book names as consistent sound transliterations (치킨 리킨, 헨니 페니, 코키 로키), the same way every time; never translate their meaning and never leave English letters. Write common nouns in Korean (henhouse = 닭장, never 헨하우스).
+7) PROPER NOUNS: in every Korean text (exp, meaning, exKo, qKo, aKo, guide ko, ssent meaning) keep proper nouns EXACTLY as written in English, in English letters, and put the Korean particle right after them (Pinkalicious는, Peter와, Chicken Licken이). Proper nouns are character names, place names and book/series titles, including made-up names such as Pinkville or Pinkatastic. Never transliterate or translate them into Korean. Write all common nouns in Korean (henhouse = 닭장, never 헨하우스).
 6) QUOTES: The book text may be used only where a section says so (quiz "quote", and WRT/SPK sentences that are the student's own words are written fresh). Everything else is written in your own words.`;
 
 const TASK_A = `Produce these keys:
@@ -112,7 +112,7 @@ STEP 1 - write "report": for every set in order, the model answer sentence, plan
    - Every sentence is a COMPLETE sentence with a subject and a verb (never starting with "Because", "And", "So"), ONE short sentence with simple words following the Rule 2 table, with real names, objects and actions from the book, never "something" or "many things".
 STEP 2 - for each report sentence make one "wr" set:
    - "q" = the frame question (or your FREE question), "qKo" = its Korean translation.
-   - "a" = that report sentence, exactly. "aKo" = its natural Korean translation (simple 해요체; add nothing, leave nothing out; write book titles and character names as sound transliterations such as 네이트 더 그레이트, never translated meanings, and spell each name the same way in all sets).
+   - "a" = that report sentence, exactly. "aKo" = its natural Korean translation (simple 해요체; add nothing, leave nothing out; keep book titles and character names in English letters exactly as in the book (Nate the Great는, Sludge가), never transliterate or translate them).
    - "st": the sentence starter = the same sentence as "a" with the key information replaced by a blank "____" (keep the beginning so a student can finish it; use the bank's starter wording when it fits). It must contain at least one "____".
    - "hint": 3-4 words or short phrases a student could choose to fill the blank. The exact correct filler MUST be one of them; the others are plausible but wrong for this book. Random order.
 The WRITING QUESTION BANK is only a reference for the wording of questions and starters.
