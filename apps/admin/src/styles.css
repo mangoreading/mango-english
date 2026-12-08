@@ -266,7 +266,7 @@ h3 + .mx-sec { border-top:0; padding-top:6px; }
 .mf-page .bc-sm { padding:6px 12px; white-space:nowrap; flex:none; }
 /* 컨텐츠 관리 팝업: 뒤의 목록이 보이는 어두운 배경 위에 화면 크기에 맞춰 가로·세로가 늘어나는 창 */
 .mf-page .bc-ov { position:fixed; inset:0; z-index:100; background:rgba(15,20,35,.55); }
-.mf-page .bc-modal { position:absolute; top:5.5vh; bottom:3.5vh; left:3.5vw; right:3.5vw; background:#fff; display:flex; flex-direction:column; border-radius:4px; box-shadow:0 12px 40px rgba(0,0,0,.35); overflow:hidden; }
+.mf-page .bc-modal { position:absolute; top:5.5vh; bottom:3.5vh; left:1.75vw; right:1.75vw; background:#fff; display:flex; flex-direction:column; border-radius:4px; box-shadow:0 12px 40px rgba(0,0,0,.35); overflow:hidden; }
 .mf-page .bc-head { background:var(--navy); color:#fff; display:flex; justify-content:space-between; align-items:center; padding:0 22px; height:52px; font-size:17px; flex:none; }
 .mf-page .bc-head button { background:none; border:0; color:#fff; font-size:22px; }
 .mf-page .bc-body { flex:1; min-height:0; display:grid; grid-template-columns:clamp(200px,11vw,260px) clamp(460px,30vw,640px) minmax(0,1fr); gap:0; }
