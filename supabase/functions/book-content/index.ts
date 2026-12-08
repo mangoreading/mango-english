@@ -90,7 +90,7 @@ Produce these keys:
  "report": [{"sec": "WR01", "s": ""}],
  "wr": [{"sec": "WR01", "q": "", "qKo": "", "a": "", "aKo": "", "st": "", "hint": ["", "", ""]}],
  "sdlg": [{"a": "", "b": ""}],
- "ssent": [{"sentence": "", "meaning": ""}]
+ "ssent": [{"round": 1, "sentence": "", "meaning": ""}]
 }
 
 WR (writing) - FIXED QUESTION FRAMES + FREE QUESTIONS. Exactly COUNTS.wr sets, in this order of sections with COUNTS.wr_per_section sets each: WR01, WR02, WR03, WR04, WR05.
@@ -125,8 +125,9 @@ SDLG (speaking dialogue) - exactly COUNTS.rounds rounds. One round = one item: "
 - The student's answer must answer EXACTLY what the tutor asked (same topic, same person or thing) and must be fully stated in the book or follow directly from it. Never ask a "Why" question unless the book states the reason in words; opinion questions ("Would you like to…?") are answered in ONE sentence with yes/no plus a reason about the same thing asked ("Yes, I would, because it looks fun.").
 - Content by round: first third = plot (events in order); middle third = theme or meaning; last third = opinion or personal connection that is grounded in the book. Every fact comes from the summary/text.
 
-SSENT (speaking key sentences) - exactly COUNTS.ssent items
-- Choose them ONLY from the student's ("b") sentences in SDLG, copied exactly. Pick complete, self-contained answers that make sense on their own (they name who or what they are about), meaningful, natural answers that show understanding, analysis or a personal connection; prefer the simplest and shortest good ones, not the longest. Add the natural Korean translation in "meaning". Never more than the number of rounds.`;
+SSENT (SPK Model: the short MODEL conversation the student practises before the live AI discussion) - exactly COUNTS.ssent items
+- Choose COUNTS.ssent rounds of the SDLG dialogue, in the SAME order as in SDLG and spread over the whole conversation (beginning, middle, end): the most important facts of the book first, plus one opinion or connection round if COUNTS allows. "round" = the 1-based number of the SDLG round; "sentence" = that round's student ("b") answer, copied EXACTLY (the tutor question "a" is added by the system from the same round).
+- Pick complete, self-contained answers that make sense on their own (they name who or what they are about), natural and easy to say aloud; prefer the simplest good ones, not the longest. "meaning" = the natural Korean translation of the student answer (Rule 7 for proper nouns). Never more than the number of rounds.`;
 
 
 const TASK_C = `Produce ONE speaking SCENARIO: the plan for a discussion between an AI teacher and a young student about THIS book. A real AI will lead the live conversation from this plan (the plan is the big flow; the AI fills in small details from the SUMMARY). The first few important turns are also shown to the student beforehand as a model conversation.
@@ -278,7 +279,7 @@ Deno.serve(async (req) => {
     const genre = b.genre === 'Nonfiction' ? 'Nonfiction' : 'Fiction';
     const head = `Title: ${str(b.title).slice(0, 200)}\nSeries: ${str(b.series).slice(0, 200)}\nLevel: ${str(b.level)}  Lexile: ${Number(b.lexile) > 0 ? Number(b.lexile) + 'L' : 'not given'}  Tier: ${tier}  Genre: ${genre}`;
     // 레벨 구간별 생성 개수(프롬프트의 COUNTS)
-    const C = { B: { vocab: 15, quiz: 10, per: [1, 1, 3, 1, 1], rounds: 10, ssent: 10 }, I: { vocab: 18, quiz: 12, per: [1, 2, 4, 2, 1], rounds: 12, ssent: 10 }, A: { vocab: 20, quiz: 14, per: [2, 3, 6, 2, 2], rounds: 14, ssent: 12 } }[tier as 'B' | 'I' | 'A'];
+    const C = { B: { vocab: 15, quiz: 10, per: [1, 1, 3, 1, 1], rounds: 10, ssent: 4 }, I: { vocab: 18, quiz: 12, per: [1, 2, 4, 2, 1], rounds: 12, ssent: 5 }, A: { vocab: 20, quiz: 14, per: [2, 3, 6, 2, 2], rounds: 14, ssent: 6 } }[tier as 'B' | 'I' | 'A'];
     const counts: Record<string, unknown> = {};
     if (part === 'a') { if (want('vocab')) counts.vocab = Array.isArray(b.must) && b.must.length ? Math.min(25, b.must.length) : C.vocab + 3; if (want('quiz')) counts.quiz = C.quiz; }
     else if (part === 'c') { counts.turns = { B: 9, I: 12, A: 16 }[tier as 'B' | 'I' | 'A']; counts.model_turns = { B: 4, I: 5, A: 6 }[tier as 'B' | 'I' | 'A']; }
@@ -298,7 +299,7 @@ Deno.serve(async (req) => {
       if (Array.isArray(cin.quiz)) view.quiz = cin.quiz.map((o: any, i: number) => ({ n: i + 1, q: o.q, correct: o[o.ans], wrong: ['a', 'b', 'c', 'd'].filter((k) => k !== o.ans).map((k) => o[k]), exp: o.exp, quote: o.quote }));
       if (Array.isArray(cin.wr)) view.wr = cin.wr.map((o: any, i: number) => ({ n: i + 1, sec: o.sec, q: o.q, qKo: o.qKo, a: o.a, aKo: o.aKo, st: o.st, hint: String(o.hint ?? '').split(' / ') }));
       if (Array.isArray(cin.sdlg)) view.sdlg = cin.sdlg.map((o: any, i: number) => ({ n: i + 1, a: o.a, b: o.b }));
-      if (Array.isArray(cin.ssent)) view.ssent = cin.ssent.map((o: any, i: number) => ({ n: i + 1, sentence: o.sentence, meaning: o.meaning }));
+      if (Array.isArray(cin.ssent)) view.ssent = cin.ssent.map((o: any, i: number) => ({ n: i + 1, a: o.a, sentence: o.sentence, meaning: o.meaning }));
       if (cin.scenario && Array.isArray(cin.scenario.turns)) view.scenario = cin.scenario.turns.map((o: any, i: number) => ({ n: i + 1, type: o.type, open: o.open, q: o.q, model: o.model, keys: o.keys, easier: o.easier, follow: o.follow, hint: o.hint }));
       const allT = L.join(' ').toLowerCase();
       if (Array.isArray(view.vocab)) for (const v of view.vocab as any[]) { const q = String(v.word ?? '').toLowerCase().split(/\s+/).map((x) => x.replace(/[^a-z]/g, '')).filter(Boolean); const st = q.map((t) => (t.length >= 6 ? t.slice(0, -2) : t.length >= 4 ? t.slice(0, -1) : t)); v.count_in_book = q.length ? (allT.match(new RegExp('\\b' + st.join('[a-z]* '), 'g')) ?? []).length : 0; }
@@ -388,7 +389,8 @@ Deno.serve(async (req) => {
     }).filter((o) => o.q && o.a && o.st.includes('____'));
     const sdlg = arr(j.sdlg).map((o) => ({ a: str(o.a), b: str(o.b) })).filter((o) => o.a && o.b);
     const bset = new Set(sdlg.map((x) => norm(x.b))); // SPK Sentence 는 대화문 속 학생(B) 문장에서만 고른다
-    const ssent = arr(j.ssent).map((o) => ({ sentence: str(o.sentence), meaning: str(o.meaning) })).filter((o) => bset.has(norm(o.sentence)) && o.meaning);
+    const qOf = new Map(sdlg.map((x) => [norm(x.b), x.a]));
+    const ssent = arr(j.ssent).map((o) => ({ a: qOf.get(norm(str(o.sentence))) ?? '', sentence: str(o.sentence), meaning: str(o.meaning) })).filter((o) => bset.has(norm(o.sentence)) && o.meaning && o.a);
     return json({ wr: wr.map(({ _n, ...r }) => r), ssent, sdlg, dropped: { hint: wr.filter((x) => x._n < 3).length }, usage: ctx.usage, engine });
   } catch (e) {
     const err = e as Error & { status?: number };

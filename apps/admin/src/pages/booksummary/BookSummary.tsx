@@ -490,9 +490,9 @@ function TextPopup({ title, text, focus, pf, onProof, onClose, onSave }: { title
 const PROMPT_BOXES: [string, string, string][] = [
   ['content.common', '① 공통 규칙', '모든 항목에 적용되는 규칙: 사용할 근거(Summary·원문), 사실만 쓰기, 레벨별 난이도, 한국어 품질.'],
   ['content.a', '② Guide · Vocab · Quiz', '첫 번째 호출: Info(Genre·Theme)와 Guide, Vocab, Quiz를 만드는 지시와 출력 형식.'],
-  ['content.b', '③ WRT Report · SPK Sentence · SPK 대화문', '두 번째 호출: WRT Report(질문 은행에서 선택, 하나의 Book Report로 이어지는 답변·Sentence Starter·Hint), SPK Sentence, SPK 대화문을 만드는 지시와 출력 형식.'],
+  ['content.b', '③ WRT Report · SPK Model · SPK 대화문', '두 번째 호출: WRT Report(질문 은행에서 선택, 하나의 Book Report로 이어지는 답변·Sentence Starter·Hint), SPK Model, SPK 대화문을 만드는 지시와 출력 형식.'],
 ];
-const GEN_ITEMS: [string, string][] = [['info', 'Info (저자·출판사·연도·쪽수)'], ['guide', 'Guide'], ['vocab', 'Vocab'], ['quiz', 'Quiz'], ['wr', 'WRT Report'], ['ssent', 'SPK Sentence'], ['sdlg', 'SPK 대화문'], ['scn', 'SPK 시나리오(AI 토론용)']];
+const GEN_ITEMS: [string, string][] = [['info', 'Info (저자·출판사·연도·쪽수)'], ['guide', 'Guide'], ['vocab', 'Vocab'], ['quiz', 'Quiz'], ['wr', 'WRT Report'], ['ssent', 'SPK Model'], ['sdlg', 'SPK 대화문'], ['scn', 'SPK 시나리오(AI 토론용)']];
 function GenPick({ title, again, onClose, onGo }: { title: string; again: boolean; onClose: () => void; onGo: (s: Set<string>) => void }) {
   const [sel, setSel] = useState<Set<string>>(new Set(GEN_ITEMS.map((x) => x[0])));
   const tg = (k: string) => setSel((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });

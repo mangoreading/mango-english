@@ -12,11 +12,11 @@ interface Book {
   lists: Record<ListKey, Item[]>;
 }
 type TabKey = 'info' | 'guide' | 'vocab' | 'audio' | 'quiz' | 'wr' | 'ssent' | 'sdlg';
-const TABS: [TabKey, string][] = [['info', 'Info'], ['guide', 'Guide'], ['vocab', 'Vocab'], ['audio', 'Book음원'], ['quiz', 'Quiz'], ['wr', 'WRT Report'], ['ssent', 'SPK Sentence'], ['sdlg', 'SPK 대화문']];
+const TABS: [TabKey, string][] = [['info', 'Info'], ['guide', 'Guide'], ['vocab', 'Vocab'], ['audio', 'Book음원'], ['quiz', 'Quiz'], ['wr', 'WRT Report'], ['ssent', 'SPK Model'], ['sdlg', 'SPK 대화문']];
 /** 목록 컬럼: dot = 등록 여부(●/○), 그 밖에는 등록된 개수 한 개 */
-const COLS: [TabKey, string, boolean][] = [['info', 'Info', true], ['guide', 'Guide', true], ['vocab', 'Vocab.', false], ['audio', '음원', true], ['quiz', 'Quiz', false], ['wr', 'WRT Report', false], ['ssent', 'SPK Sentence', false], ['sdlg', 'SPK 대화문', false]];
+const COLS: [TabKey, string, boolean][] = [['info', 'Info', true], ['guide', 'Guide', true], ['vocab', 'Vocab.', false], ['audio', '음원', true], ['quiz', 'Quiz', false], ['wr', 'WRT Report', false], ['ssent', 'SPK Model', false], ['sdlg', 'SPK 대화문', false]];
 /** 목록 머리글: 길면 두 줄로 */
-const HEAD2: Partial<Record<TabKey, [string, string]>> = { wr: ['WRT', 'Report'], ssent: ['SPK', 'Sentence'], sdlg: ['SPK', '대화문'] };
+const HEAD2: Partial<Record<TabKey, [string, string]>> = { wr: ['WRT', 'Report'], ssent: ['SPK', 'Model'], sdlg: ['SPK', '대화문'] };
 const LEVELS = ['PRE', '1-A', '1-B', '1-C', '1-D', '2-A', '2-B', '2-C', '2-D', '3-A', '3-B', '3-C', '3-D', '4-A', '4-B', '4-C', '4-D', '5-A', '5-B', '5-C', '5-D'];
 const KEY = 'mango-english-bookcontents-v1';
 const today = () => { const d = new Date(); return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`; };
