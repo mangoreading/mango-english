@@ -258,7 +258,8 @@ export function BookSummary() {
       if (has('ssent') || has('sdlg')) jobs.push({ name: 'SPK', keys: ['sdlg', 'ssent'], run: () => call(['sdlg', 'ssent']) });
       let finished = 0; const total = jobs.length;
       if (total) setBusy(`『${b.title}』 컨텐츠를 만드는 중… 0/${total} 완료`);
-      const res = await Promise.allSettled(jobs.map((jb) => jb.run().finally(() => { finished++; setBusy(`『${b.title}』 컨텐츠를 만드는 중… ${finished}/${total} 완료`); })));
+      const withRetry = async (jb: Job) => { try { return await jb.run(); } catch { await new Promise((r) => setTimeout(r, 5000)); return await jb.run(); } }; // 일시적인 실패(서버 혼잡·시간 초과)는 한 번 더 자동으로 시도한다
+      const res = await Promise.allSettled(jobs.map((jb) => withRetry(jb).finally(() => { finished++; setBusy(`『${b.title}』 컨텐츠를 만드는 중… ${finished}/${total} 완료`); })));
       const out: Record<string, unknown> = {}; const failed: string[] = [];
       res.forEach((r, k) => { if (r.status === 'fulfilled') Object.assign(out, r.value); else failed.push(`${jobs[k].name}: ${(r.reason as Error).message}`); });
       const ok = (name: string) => !failed.some((f) => f.startsWith(name + ':'));
