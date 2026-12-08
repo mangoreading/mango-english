@@ -170,10 +170,11 @@ CHECK:
 6) WR: sentences connect (nothing referred to before it is introduced), the problem-solved/ending answer says who did what and why, the Korean is faithful, proper nouns stay in English letters.
 7) VOCAB: part of speech matches the use in the book; definition correct and simple; word is decorative, too easy, abstract or appears only once while a frequent plot word is missing (see WORD FREQUENCY).
 8) KOREAN: faithful to the English, no invented relationships, no transliterated proper nouns.
+9) SPEAKING SCENARIO (key "scenario"): every fact in a fact turn (open:false) is stated in the book text and the question names a concrete subject; a general statement of the book is not attached to one example; the model answer follows the Rule 2 table and answers exactly the question; keys appear in the model answer; hint words contain the key word and the other words are wrong for this book; the first question is easy and not answerable without reading; the turns are not mostly quiz questions (see the tier composition: story/fact turns, Why turns, opinion turns, last turn = askback); no two turns ask about the same fact.
 
-OUTPUT one JSON object: {"issues":[{"sec":"guide|vocab|quiz|wr|sdlg|ssent|coverage","n":1,"problem":"short Korean description","fix":null}]}
+OUTPUT one JSON object: {"issues":[{"sec":"guide|vocab|quiz|wr|sdlg|ssent|scenario|coverage","n":1,"problem":"short Korean description","fix":null}]}
 - "n" = the 1-based item number in its list (0 for guide and coverage).
-- Give a "fix" ONLY for a clear problem that you can repair with certainty from the text. A fix is the full corrected replacement of that ONE item in the same shape as shown in CONTENT (quiz fix: {"q","correct","wrong":["","",""],"exp","quote"} - quote copied exactly from the book text, ONE continuous passage; vocab fix: {"word","pos","meaning","def","syn","ex","exKo"}; wr fix: {"q","qKo","a","aKo","st","hint":["","",""]} ; sdlg fix: {"a","b"}; guide fix: {"en","ko"}). You may also replace a duplicate or trivia quiz item with a better item that covers a missing part of the book.
+- Give a "fix" ONLY for a clear problem that you can repair with certainty from the text. A fix is the full corrected replacement of that ONE item in the same shape as shown in CONTENT (quiz fix: {"q","correct","wrong":["","",""],"exp","quote"} - quote copied exactly from the book text, ONE continuous passage; scenario fix (n = turn number): {"q","qKo","model","modelKo","keys":[""],"easier","follow","hint":{"words":["","",""],"frame":""}}; vocab fix: {"word","pos","meaning","def","syn","ex","exKo"}; wr fix: {"q","qKo","a","aKo","st","hint":["","",""]} ; sdlg fix: {"a","b"}; guide fix: {"en","ko"}). You may also replace a duplicate or trivia quiz item with a better item that covers a missing part of the book.
 - Coverage gaps and anything you cannot fix with certainty: "fix": null.
 - Report at most 15 issues, most important first. Do NOT report style preferences or things that are already fine. If everything is fine return {"issues":[]}.`;
 
@@ -298,6 +299,7 @@ Deno.serve(async (req) => {
       if (Array.isArray(cin.wr)) view.wr = cin.wr.map((o: any, i: number) => ({ n: i + 1, sec: o.sec, q: o.q, qKo: o.qKo, a: o.a, aKo: o.aKo, st: o.st, hint: String(o.hint ?? '').split(' / ') }));
       if (Array.isArray(cin.sdlg)) view.sdlg = cin.sdlg.map((o: any, i: number) => ({ n: i + 1, a: o.a, b: o.b }));
       if (Array.isArray(cin.ssent)) view.ssent = cin.ssent.map((o: any, i: number) => ({ n: i + 1, sentence: o.sentence, meaning: o.meaning }));
+      if (cin.scenario && Array.isArray(cin.scenario.turns)) view.scenario = cin.scenario.turns.map((o: any, i: number) => ({ n: i + 1, type: o.type, open: o.open, q: o.q, model: o.model, keys: o.keys, easier: o.easier, follow: o.follow, hint: o.hint }));
       const allT = L.join(' ').toLowerCase();
       if (Array.isArray(view.vocab)) for (const v of view.vocab as any[]) { const q = String(v.word ?? '').toLowerCase().split(/\s+/).map((x) => x.replace(/[^a-z]/g, '')).filter(Boolean); const st = q.map((t) => (t.length >= 6 ? t.slice(0, -2) : t.length >= 4 ? t.slice(0, -1) : t)); v.count_in_book = q.length ? (allT.match(new RegExp('\\b' + st.join('[a-z]* '), 'g')) ?? []).length : 0; }
       if (!['low', 'medium', 'high'].includes(String(b.effort))) ctx.effort = 'high'; // 검수는 기본 high, 요청에서 effort를 주면 그 값을 쓴다
@@ -323,6 +325,10 @@ Deno.serve(async (req) => {
             if (str(f.q) && str(f.a) && str(f.st).includes('____') && hint.length >= 3) { out.wr[n - 1] = { ...old, q: str(f.q), qKo: str(f.qKo), a: str(f.a), aKo: str(f.aKo), st: str(f.st), hint: hint.join(' / ') }; fixed = true; }
           } else if (f && sec === 'sdlg' && Array.isArray(out.sdlg) && out.sdlg[n - 1] && !ssB.has(norm(String(out.sdlg[n - 1].b ?? '')))) {
             if (str(f.a).endsWith('?') && str(f.b)) { out.sdlg[n - 1] = { a: str(f.a), b: str(f.b) }; fixed = true; }
+          } else if (f && sec === 'scenario' && out.scenario && Array.isArray(out.scenario.turns) && out.scenario.turns[n - 1]) {
+            const old = out.scenario.turns[n - 1]; const h = (f.hint ?? {}) as Record<string, unknown>; const words = (Array.isArray(h.words) ? h.words : []).map(str).filter(Boolean).slice(0, 4);
+            const keys = (Array.isArray(f.keys) ? f.keys : old.keys ?? []).map((x: unknown) => str(x).toLowerCase()).filter(Boolean).slice(0, 3); const model = str(f.model) || old.model;
+            if (str(f.q) && model && str(h.frame).includes('____') && words.length >= 3 && keys.every((k: string) => model.toLowerCase().includes(k.slice(0, Math.max(3, k.length - 2))))) { out.scenario.turns[n - 1] = { ...old, q: str(f.q), qKo: str(f.qKo) || old.qKo, model, modelKo: str(f.modelKo) || old.modelKo, keys, easier: str(f.easier) || old.easier, follow: f.follow === undefined ? old.follow : str(f.follow), hint: { words, frame: str(h.frame) } }; fixed = true; }
           } else if (f && sec === 'guide' && out.guide) {
             if (str(f.en) && str(f.ko)) { out.guide = { en: str(f.en), ko: str(f.ko) }; fixed = true; }
           }
