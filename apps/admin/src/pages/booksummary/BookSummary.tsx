@@ -261,7 +261,8 @@ export function BookSummary() {
       const withRetry = async (jb: Job) => { try { return await jb.run(); } catch { await new Promise((r) => setTimeout(r, 5000)); return await jb.run(); } }; // 일시적인 실패(서버 혼잡·시간 초과)는 한 번 더 자동으로 시도한다
       const res = await Promise.allSettled(jobs.map((jb) => withRetry(jb).finally(() => { finished++; setBusy(`『${b.title}』 컨텐츠를 만드는 중… ${finished}/${total} 완료`); })));
       const out: Record<string, unknown> = {}; const failed: string[] = [];
-      res.forEach((r, k) => { if (r.status === 'fulfilled') Object.assign(out, r.value); else failed.push(`${jobs[k].name}: ${(r.reason as Error).message}`); });
+      res.forEach((r, k) => { if (r.status === 'fulfilled') { for (const key of jobs[k].keys) if (key in r.value) out[key] = r.value[key]; } // 이 작업이 맡은 항목만 합친다(다른 작업의 빈 항목이 덮어쓰지 않게)
+         else failed.push(`${jobs[k].name}: ${(r.reason as Error).message}`); });
       const ok = (name: string) => !failed.some((f) => f.startsWith(name + ':'));
       // ③ 검수: 만든 내용을 책 원문·요약과 다시 대조해 사실 오류·난이도·커버리지·문항 품질을 점검하고, 확실한 문제는 고친다
       let review = '';
