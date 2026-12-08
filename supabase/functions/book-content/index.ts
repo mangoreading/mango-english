@@ -144,7 +144,7 @@ FLOW (in this order): warm-up (what the book is / who is in it) -> plot (events 
 - "q": ONE short question the AI asks, naming its subject (no bare "it/they"), following the Rule 2 table for questions. "qKo": its Korean translation.
 - "model": the model STUDENT answer in ONE self-contained sentence or short answer (it names its subject), true to the book, following the Rule 2 table (lower half). It is what a good student says. "modelKo": Korean.
 - "keys": 1-3 lower-case content words (base form) that a correct answer must contain, taken from "model". "alt": 0-3 other full answers that are also correct (for open questions).
-- "evidence": the line numbers in the BOOK TEXT that prove "model" (e.g. "L12-14"); for opinion, personal and askback turns give "" and keys may be empty.
+- "evidence": the line numbers in the BOOK TEXT that prove "model" (e.g. "L12-14"). It is only used by the system to check your facts and is not shown to anyone; for opinion, personal and askback turns give "" and keys may be empty.
 - "easier": the same question asked in simpler words, as a choice or yes/no ("Is it A or B?"), for when the student does not understand or is silent.
 - "follow": ONE deeper follow-up question the AI may ask if the student answers well (e.g. a Why? question that the book answers); empty if none.
 - "hint": a card for a student who is stuck: "words" = 3-4 words or short phrases the student could use (the correct key word must be one of them, the others plausible but wrong for this book, random order); "frame" = the model answer with the key information replaced by "____" (it must contain "____"). For opinion/personal turns the words are useful opinion words and the frame is e.g. "I like ____ because ____."
@@ -342,7 +342,7 @@ Deno.serve(async (req) => {
         if (keys.some((k) => !model.toLowerCase().includes(k.slice(0, Math.max(3, k.length - 2))))) bad.push(`턴 ${i + 1}: 인정 키워드가 모범 답에 없어요`);
         if (!str(h.frame).includes('____')) bad.push(`턴 ${i + 1}: 힌트 틀에 빈칸이 없어요`);
         if (keys.length && !words.some((w) => keys.some((k) => w.toLowerCase().includes(k.slice(0, Math.max(3, k.length - 2)))))) bad.push(`턴 ${i + 1}: 힌트 단어에 정답 단어가 없어요`);
-        return { n: i + 1, phase: str(o.phase), type: str(o.type), skill: str(o.skill), q: str(o.q), qKo: str(o.qKo), model, modelKo: str(o.modelKo), keys, alt: (Array.isArray(o.alt) ? o.alt : []).map(str).filter(Boolean).slice(0, 3), evidence: ev, easier: str(o.easier), follow: str(o.follow), hint: { words, frame: str(h.frame) }, inModel: o.inModel === true };
+        return { n: i + 1, phase: str(o.phase), type: str(o.type), skill: str(o.skill), q: str(o.q), qKo: str(o.qKo), model, modelKo: str(o.modelKo), keys, alt: (Array.isArray(o.alt) ? o.alt : []).map(str).filter(Boolean).slice(0, 3), easier: str(o.easier), follow: str(o.follow), hint: { words, frame: str(h.frame) }, inModel: o.inModel === true };
       }).filter((t) => t.q && t.model);
       return json({ scenario: { opening: str(sc.opening), openingKo: str(sc.openingKo), turns, closing: str(sc.closing), closingKo: str(sc.closingKo) }, issues: bad, usage: ctx.usage, engine });
     }
