@@ -326,6 +326,16 @@ Deno.serve(async (req) => {
       } catch { /* 줄이기 실패는 경고로 남긴다 */ }
       return outM;
     };
+
+    // 사실 검증: 책 원문만 보고 각 문장이 참인지 따로 판정한다 (생성한 모델의 자기 평가와 분리)
+    const verifyClaims = async (claims: { id: string; q: string; a: string }[]): Promise<Map<string, string>> => {
+      const out = new Map<string, string>(); if (!claims.length) return out;
+      try {
+        const rj = await askJson(key, { max_tokens: 3000, system: 'You are a strict fact checker for a children\'s book. You only use the BOOK TEXT given. Return JSON only.', messages: [{ role: 'user', content: `BOOK TEXT:\n${lines}\n\nFor each item decide whether the ANSWER is stated in the BOOK TEXT or follows directly from it as a true answer to the QUESTION. It is NOT supported when: it adds a fact, a feeling, a reason or a cause that the text does not state; it reverses cause and effect; it uses "first", "only", "always", "never" or "at the end" where the text does not say so; it attaches a general statement to a single example; it answers a different question than the one asked; a "why" question is answered with something other than the reason the text gives. Opinion, personal and "ask me" items (questions about what the student likes, does or wants) are always supported. Items: ${JSON.stringify(claims)}\nReturn {"checks":[{"id":"","ok":true,"reason":"short English reason when not ok"}]}` }], ctx });
+        for (const c of arr(rj.checks)) if (c.ok === false) out.set(str(c.id), str(c.reason).slice(0, 160));
+      } catch { /* 검증 실패는 건너뛴다 */ }
+      return out;
+    };
     if (b.mode === 'review') {
       const cin = (b.content ?? {}) as Record<string, any>;
       const view: Record<string, unknown> = {};
@@ -399,6 +409,7 @@ Deno.serve(async (req) => {
       if (model.length < want - 1 || model.length > want + 1) bad.push(`모델 대화 ${model.length}턴(권장 ${want})`);
       model.forEach((o, i) => { const sents = o.sentence.split(/(?<=[.!?])\s+/); if (sents.some((x) => wc(x) > maxW)) bad.push(`${i + 1}번 학생 답이 ${maxW}단어를 넘는 문장을 포함해요`); if (wc(o.a) > maxW + 4) bad.push(`${i + 1}번 질문이 길어요(${wc(o.a)}단어)`); if (/\b\w+n't\b|\b(he|she|it|that|there)'s\b/i.test(o.sentence)) bad.push(`${i + 1}번 학생 답에 줄임말이 있어요`); if (!o.r) bad.push(`${i + 1}번 AI 반응이 없어요`); });
       if (model.length && !/\?$/.test(model[0].a)) bad.push('첫 질문이 질문이 아니에요');
+      { const un = await verifyClaims(model.map((o, i) => ({ id: `m${i}`, q: o.a, a: o.sentence }))); un.forEach((why, id) => bad.push(`${Number(id.slice(1)) + 1}번 학생 답이 원문에서 확인되지 않아요 (${why})`)); }
       return { model, bad };
       };
       let rd = await attemptD(''); const structD = rd.bad.filter((x) => !/AI 반응/.test(x));
@@ -422,6 +433,15 @@ Deno.serve(async (req) => {
         return { n: i + 1, evidence: ev, phase: str(o.phase), type: str(o.type), skill: str(o.skill), q: str(o.q), qKo: str(o.qKo), model, modelKo: str(o.modelKo), react: str(o.react), keys, alt: (Array.isArray(o.alt) ? o.alt : []).map(str).filter(Boolean).slice(0, 3), easier: str(o.easier), follow: str(o.follow), hint: { words, frame: str(h.frame) }, open: o.open === true, inModel: o.inModel === true };
       }).filter((t) => t.q && t.model);
       const turns = turnsRaw;
+      { // 모델 대화에 들어갈 턴은 코드가 고른다: 첫 턴, 의견 1개, 마지막 되묻기, 나머지는 책 전체에 고르게 퍼진 사실 턴
+        const wantM = counts.model_turns as number; const facts = turns.filter((t) => !t.open && t.n !== 1); const startOf = (t: { evidence: string }) => { const m = t.evidence.match(/\d+/); return m ? +m[0] : 0; };
+        const first = turns[0]; const ask = [...turns].reverse().find((t) => t.type === 'askback') ?? turns[turns.length - 1]; const op = turns.find((t) => t.open && t.type !== 'askback' && t.phase === 'opinion') ?? turns.find((t) => t.open && t.type !== 'askback');
+        const k = Math.max(0, wantM - 3); const picked = new Set<number>(); const nL = Math.max(1, nLines);
+        for (let j = 0; j < k && picked.size < facts.length; j++) { const target = ((j + 1) / (k + 1)) * nL; let best: (typeof facts)[number] | null = null; for (const t of facts) { if (picked.has(t.n) || !startOf(t)) continue; if (!best || Math.abs(startOf(t) - target) < Math.abs(startOf(best) - target)) best = t; } if (best) picked.add(best.n); }
+        const whyT = facts.find((t) => t.type === 'why' && startOf(t)); if (whyT && !picked.has(whyT.n) && picked.size) { const ps = [...picked].map((n) => turns.find((t) => t.n === n)!); const rep0 = ps.sort((x, y) => Math.abs(startOf(x) - startOf(whyT)) - Math.abs(startOf(y) - startOf(whyT)))[0]; if (rep0 && !ps.some((t) => t.type === 'why')) { picked.delete(rep0.n); picked.add(whyT.n); } }
+        turns.forEach((t) => { t.inModel = t === first || t === ask || t === op || picked.has(t.n); });
+      }
+      { const claims = turns.filter((t) => !t.open).map((t) => ({ id: `t${t.n}`, q: t.q, a: t.model })); const un = await verifyClaims(claims); un.forEach((why, id) => bad.push(`턴 ${id.slice(1)}: 원문에서 확인되지 않아요 (${why})`)); }
       { const items: { id: string; text: string; ko?: string; cap: number }[] = [];
         turns.forEach((t, i) => { if (wcn(t.model) > maxWords) items.push({ id: `m${i}`, text: t.model, ko: t.modelKo, cap: maxWords }); if (wcn(t.q) > maxWords + 1) items.push({ id: `q${i}`, text: t.q, ko: t.qKo, cap: maxWords + 1 }); });
         const fx = await shorten(items);
@@ -436,7 +456,7 @@ Deno.serve(async (req) => {
       if (turns.some((t, i) => t.type === 'askback' && i < turns.length - 1)) bad.push('되묻기 턴이 마지막이 아니에요');
       return { scenario: { opening: str(sc.opening), openingKo: str(sc.openingKo), turns, closing: str(sc.closing), closingKo: str(sc.closingKo) }, bad };
       };
-      let rc = await attemptC(''); const structC = rc.bad.filter((x) => /사실 턴|Why 턴|의견·연결|모델 턴|되묻기|줄거리 턴|모델 대화\(inModel\)|인정 키워드|근거 줄/.test(x));
+      let rc = await attemptC(''); const structC = rc.bad.filter((x) => /사실 턴|Why 턴|의견·연결|모델 턴|되묻기|줄거리 턴|모델 대화\(inModel\)|인정 키워드|근거 줄|원문에서 확인/.test(x));
       if (structC.length) { const r2 = await attemptC(`\n\nYOUR PREVIOUS ANSWER HAD THESE PROBLEMS (fix every one, keep what was fine): ${structC.join('; ')}`); if (r2.bad.length < rc.bad.length) rc = r2; }
       return json({ scenario: rc.scenario, issues: rc.bad, usage: ctx.usage, engine });
     }
