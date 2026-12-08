@@ -22,3 +22,5 @@ export function wrTitle(sec: string, genre?: string, q?: string): string {
     default: return '';
   }
 }
+
+export const WR_TITLE_KO: Record<string, string> = { INTRODUCTION: '책 소개', CHARACTER: '인물', SETTING: '배경', TOPIC: '주제', STORY: '이야기', FACTS: '핵심 사실', FAVORITE: '좋아하는 부분', LESSON: '교훈', OPINION: '내 생각' };
