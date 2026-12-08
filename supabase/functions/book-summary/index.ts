@@ -313,6 +313,7 @@ Deno.serve(async (req) => {
           if (ap2.bad.length + sh2.length < ap.bad.length + shape1.length) { items = it2; ap = ap2; j = j2; problems.push(...ap.bad, ...sh2); } else problems.push(...ap.bad, ...shape1);
         } catch { problems.push(...ap.bad, ...shape1); }
       } else problems.push(...ap.bad, ...shape1);
+      if (ap.keep.length > cap) { const drop = new Set([...ap.keep].sort((x, y) => y.rank - x.rank).slice(0, ap.keep.length - cap)); problems.push(`레벨 ${tier}는 핵심 사건을 ${cap}개까지 써서, 중요도가 낮은 ${drop.size}개를 뺐어요`); ap = { ...ap, keep: ap.keep.filter((e) => !drop.has(e)) }; }
       const final = ap.keep.map((e, i) => ({ id: `E${i + 1}`, en: e.en, ko: e.ko, lines: e.lines, kind: e.kind, rank: e.rank }));
       const byRank = [...final].sort((p, q) => p.rank - q.rank); byRank.forEach((e, i) => { e.rank = i + 1; });
       const complete = j.textComplete === false || cutGuess ? false : true;
