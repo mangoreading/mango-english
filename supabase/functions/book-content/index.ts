@@ -88,7 +88,7 @@ const TASK_B = `WRITING SECTIONS: WR01 book intro, WR02 characters & setting (No
 Produce these keys:
 {
  "report": [{"sec": "WR01", "s": ""}],
- "frameset": "problem", "wr": [{"n": 1, "sec": "WR01", "x": "", "q": "", "qKo": "", "a": "", "aKo": "", "st": "", "hint": ["", "", ""]}],
+ "frameset": "problem", "wr": [{"n": 1, "sec": "WR01", "x": "", "q": "", "qKo": "", "a": "", "aKo": "", "st": "", "hint": ["", "", ""], "hint2": [], "src": [1]}],
  "sdlg": [{"a": "", "b": ""}],
  "ssent": [{"round": 1, "sentence": "", "meaning": ""}]
 }
@@ -116,11 +116,13 @@ STEP 2 - for each report sentence make one "wr" set:
    - "n" = the slot number, "x" = the name or topic put into "[X]" (else ""), "q" = the slot question (or your FREE question), "qKo" = its Korean translation.
    - "a" = that report sentence, exactly. "aKo" = its natural Korean translation (simple 해요체; add nothing, leave nothing out; keep book titles and character names in English letters exactly as in the book (Nate the Great는, Sludge가), never transliterate or translate them).
    - "st" (sentence starter) and "hint" depend on the tier and the slot kind:
-     * opinion slots: the system sets "st"; write "a" so that it completes that starter exactly (blanks filled with the student's own idea in a natural sentence; never repeat a reason that is already printed in the starter). "hint" = a word bank of 3-6 short words from the book or feeling words the student may use (e.g. "monster / digging / funny / exciting"); there is no single correct filler and no wrong hint.
+     * opinion slots: the system sets "st"; write "a" so that it completes that starter EXACTLY (it starts with the words before the first blank and fills every blank with the student's own idea; never repeat a reason that is already printed in the starter). "a" is ONE short sentence: at most 10 words for tier B, 14 for tier I, 18 for tier A (the reason after "because" is 2-4 words, e.g. "I like the monster part because it was funny."). "hint" = 3-4 words for the first blank (parts or things of this book, e.g. "monster / digging / pancake"); when the starter has a second blank ("because ____") "hint2" = 3-4 words for it (feelings or reasons, e.g. "funny / exciting / surprising"), otherwise "hint2" = []. There is no single correct filler and no wrong hint.
      * fact and free slots, tier B: "st" = the same sentence as "a" with ONE key piece replaced by ONE blank "____" (keep the beginning); "hint" = 3-4 choices, the exact correct filler is one of them, the others plausible but wrong for this book (same kind of word, not also acceptable), random order.
      * fact and free slots, tier I: "st" = only the opening words of "a" up to where the book-specific content starts, then "____." (e.g. "At first, ____."); "hint" = 3-4 words or short phrases from the book that the answer uses (a word bank).
      * fact and free slots, tier A: "st" = a short opener of 1-3 words + "____." (e.g. "At first, ____."); "hint" = 3-4 key words of the answer.
      In every case "st" contains at least one "____" and the beginning of "a" equals the beginning of "st" (before the first blank).
+   - "src": the BOOK TEXT line numbers [n] (1-4 integers) that support the fact in "a" (for fact and free slots; opinion slots []). The system uses them to check that the report covers the beginning, the middle and the end of the book; they are never shown to students.
+   - REFERENCES: never use "it", "they", "he", "she", "this" or "them" for something that no earlier answer of the report has named; name the thing again in its own words (e.g. "the picture of Fang", "the animals"). The first sentence that mentions a person, an animal or an object introduces it with its role.
 SDLG (speaking dialogue) - exactly COUNTS.rounds rounds. One round = one item: "a" = the AI tutor (teacher) asks, "b" = the student answers.
 - "a" is always a question ending with "?"; "b" answers it truthfully from the book. Casual, natural conversation between a teacher and a young student. Each utterance is ONE sentence only (no compound or complex sentences), following the Lexile length guide; the student's sentences are especially simple and short but SELF-CONTAINED: each one names its subject (e.g. "Karl Benz built the first petrol car.", "Steam vehicles were hard to control."), never just "They…" or "It…" without a noun, so that it makes sense without the question.
 - The student's answer must answer EXACTLY what the tutor asked (same topic, same person or thing) and must be fully stated in the book or follow directly from it. Never ask a "Why" question unless the book states the reason in words; opinion questions ("Would you like to…?") are answered in ONE sentence with yes/no plus a reason about the same thing asked ("Yes, I would, because it looks fun.").
@@ -185,7 +187,7 @@ CHECK:
 3) COVERAGE: quiz / wr / sdlg together cover the whole book in order (beginning, middle, end, key events or key facts). Report missing parts. Two items testing the same fact count as a duplicate.
 4) QUIZ QUALITY: trivia about years/numbers/counts that is not key to the story; questions answerable without reading (abstract lessons, meta questions like "why does the book end with…", generic "good ideas come after failures"); silly or impossible wrong options; vague questions; correct option clearly longer than the others; question not naming its subject.
 5) GUIDE: reveals the ending/solution; invented facts; for NONFICTION does not hint at the whole book.
-6) WR (Book Report): the fixed slot questions (kind fact / opinion) are the standard format and are NEVER called vague or rewritten; only kind "free" questions may be reported (small detail instead of a key attempt, clue or turning point; no named subject; two possible answers). Read the answers in slot order as ONE paragraph: sentences connect (nothing mentioned before it is introduced, names before pronouns, the order words At first / Then / Finally fit), the report covers the setup, the main problem or event, the turning point or key clue, the ending (who, what, why) and the opinion; for tier A and for nonfiction the facts come from the beginning, the middle and the end of the BOOK TEXT (report a missing third as coverage). Each answer is true to the text and answers its question. Starter and hint follow the tier policy (B: one blank + choices with the right filler among them; I: opening words + word bank; A: short opener; opinion slots: no preset reason and no right or wrong hint). The Korean is faithful, proper nouns stay in English letters.
+6) WR (Book Report): the fixed slot questions (kind fact / opinion) are the standard format and are NEVER called vague or rewritten; only kind "free" questions may be reported (small detail instead of a key attempt, clue or turning point; no named subject; two possible answers). Read the answers in slot order as ONE paragraph: sentences connect (nothing mentioned before it is introduced, names before pronouns, the order words At first / Then / Finally fit), the report covers the setup, the main problem or event, the turning point or key clue, the ending (who, what, why) and the opinion; for tier A and for nonfiction the facts come from the beginning, the middle and the end of the BOOK TEXT (report a missing third as coverage). Each answer is true to the text and answers its question. Starter and hint follow the tier policy (fact and free slots, tier B: exactly ONE blank + choices with the right filler among them; tier I: opening words + word bank; tier A: short opener; opinion slots: the starter is fixed by the system and may have TWO blanks by design, the hint is a word bank with no right or wrong answer, and never rewrite their starter). An opinion answer must complete its starter exactly. The Korean is faithful, proper nouns stay in English letters.
 7) VOCAB: part of speech matches the use in the book; definition correct and simple; word is decorative, too easy, abstract or appears only once while a frequent plot word is missing (see WORD FREQUENCY).
 8) KOREAN: faithful to the English, no invented relationships, no transliterated proper nouns.
 9) SSENT = SPK MODEL (the model conversation the student reads and repeats; the most visible content): read it from the first line to the last as a real conversation: it must be connected (no topic jumps, everything introduced before it is mentioned again), natural, grammatically perfect, each student answer easy to say and self-contained, level-appropriate, true to the book, and it must show the skeleton of the book from start to end; the Korean must be faithful; the last exchange is the student asking a question.
@@ -390,7 +392,7 @@ Deno.serve(async (req) => {
             if (inB && str(f.meaning) && str(f.def) && str(f.ex) && POS.includes(str(f.pos).toUpperCase())) { out.vocab[n - 1] = { word: w, pos: str(f.pos).toUpperCase(), meaning: str(f.meaning), def: str(f.def), syn: str(f.syn), ex: str(f.ex), exKo: str(f.exKo) }; fixed = true; }
           } else if (f && sec === 'wr' && Array.isArray(out.wr) && out.wr[n - 1]) {
             const old = out.wr[n - 1]; const hint = (Array.isArray(f.hint) ? f.hint : []).map(str).filter(Boolean).slice(0, 6);
-            if (str(f.q) && str(f.a) && str(f.st).includes('____') && hint.length >= 3) { const freeQ = old.kind === 'free'; const opn = old.kind === 'opinion'; out.wr[n - 1] = { ...old, q: freeQ ? str(f.q) : old.q, qKo: freeQ ? str(f.qKo) : old.qKo, a: str(f.a), aKo: str(f.aKo), st: opn ? old.st : str(f.st), hint: hint.join(' / ') }; fixed = true; }
+            if (str(f.q) && str(f.a) && str(f.st).includes('____') && hint.length >= 3) { const freeQ = old.kind === 'free'; const opn = old.kind === 'opinion'; const stNew = opn ? str(old.st) : str(f.st); const preNew = stNew.split('____')[0].trim().toLowerCase().replace(/\s+/g, ' '); if (preNew && !str(f.a).toLowerCase().replace(/\s+/g, ' ').startsWith(preNew)) continue; out.wr[n - 1] = { ...old, q: freeQ ? str(f.q) : old.q, qKo: freeQ ? str(f.qKo) : old.qKo, a: str(f.a), aKo: str(f.aKo), st: opn ? old.st : str(f.st), hint: hint.join(' / ') }; fixed = true; }
           } else if (f && sec === 'sdlg' && Array.isArray(out.sdlg) && out.sdlg[n - 1] && !ssB.has(norm(String(out.sdlg[n - 1].b ?? '')))) {
             if (str(f.a).endsWith('?') && str(f.b)) { out.sdlg[n - 1] = { a: str(f.a), b: str(f.b) }; fixed = true; }
           } else if (f && sec === 'scenario' && out.scenario && Array.isArray(out.scenario.turns) && out.scenario.turns[n - 1]) {
@@ -480,13 +482,34 @@ Deno.serve(async (req) => {
       const pre = st.split('____')[0].trim().toLowerCase().replace(/\s+/g, ' '); if (pre && !a.toLowerCase().replace(/\s+/g, ' ').startsWith(pre)) wrIssues.push(`${i + 1}번 답이 Starter로 시작하지 않아요.`);
       if (tier === 'B' && slot.kind !== 'opinion' && (st.match(/____/g) ?? []).length !== 1) wrIssues.push(`${i + 1}번 Starter 빈칸이 1개가 아니에요.`);
       if (hint.length < 3) wrIssues.push(`${i + 1}번 Hint가 ${hint.length}개예요.`);
-      return { type: 'main', sec: slot.sec, kind: slot.kind, q, qKo, a, aKo: str(o.aKo), st, hint: hint.join(' / '), _n: hint.length };
+      const hint2 = (Array.isArray(o.hint2) ? o.hint2 : String(o.hint2 ?? '').split('/')).map((h) => str(h)).filter(Boolean).slice(0, 4);
+      const nb = (st.match(/____/g) ?? []).length; if (slot.kind === 'opinion' && nb > 1 && hint2.length < 3) wrIssues.push(`${i + 1}번 두 번째 빈칸 Hint가 ${hint2.length}개예요.`);
+      const cap = tier === 'B' ? 10 : tier === 'I' ? 14 : 18; const wc = a.split(/\s+/).filter(Boolean).length;
+      if (slot.kind === 'opinion' && wc > cap) wrIssues.push(`${i + 1}번 의견 답이 ${wc}단어로 길어요(최대 ${cap}).`);
+      const src = (Array.isArray(o.src) ? o.src : []).map((v) => Number(v)).filter((v) => Number.isInteger(v) && v >= 1 && v <= L.length).slice(0, 4);
+      if (slot.kind !== 'opinion' && !src.length) wrIssues.push(`${i + 1}번 근거 줄(src)이 없어요.`);
+      return { type: 'main', sec: slot.sec, kind: slot.kind, q, qKo, a, aKo: str(o.aKo), st, hint: hint.join(' / ') + (hint2.length ? ' // ' + hint2.join(' / ') : ''), _n: hint.length, _src: src };
     }).filter((o) => o.q && o.a && o.st.includes('____')) : [];
+    // 책 앞·중간·끝 커버 점검 (src 줄 번호 기준)
+    if (want('wr') && L.length >= 9) { const third = L.length / 3; const seen = [0, 0, 0]; wr.forEach((w) => w._src.forEach((n) => { seen[Math.min(2, Math.floor((n - 1) / third))]++; })); (['앞', '중간', '끝'] as const).forEach((nm, k) => { if (!seen[k]) wrIssues.push(`책 ${nm}부분을 근거로 하는 문항이 없어요.`); }); }
+    // 자동 보정: 의견 답이 길거나 Starter로 시작하지 않으면 해당 문항만 다시 쓰게 한다
+    if (want('wr')) {
+      const capR = tier === 'B' ? 10 : tier === 'I' ? 14 : 18;
+      const bad = wr.map((w, idx) => ({ w, idx })).filter(({ w }) => { const pre = w.st.split('____')[0].trim().toLowerCase().replace(/\s+/g, ' '); return w.kind === 'opinion' && (w.a.split(/\s+/).length > capR || (pre && !w.a.toLowerCase().replace(/\s+/g, ' ').startsWith(pre))); });
+      if (bad.length) {
+        try {
+          const rj = await askJson(key, { max_tokens: 1500, system: 'You fix report answers for Korean elementary EFL students. Return JSON only.', messages: [{ role: 'user', content: `Rewrite each answer "a" so that it completes its starter "st" EXACTLY (it begins with the words before the first blank, fills every blank, ONE short sentence, at most ${capR} words, simple words, reason after "because" 2-4 words). Keep the same idea about the book. Also give "aKo" (Korean). Items: ${JSON.stringify(bad.map(({ w, idx }) => ({ i: idx, q: w.q, st: w.st, a: w.a })))}\nReturn {"fix":[{"i":0,"a":"","aKo":""}]}`}], ctx });
+          arr(rj.fix).forEach((f) => { const t = wr[Number(f.i)]; const na = str(f.a); const pre = t ? t.st.split('____')[0].trim().toLowerCase().replace(/\s+/g, ' ') : ''; if (t && na && na.split(/\s+/).length <= capR && (!pre || na.toLowerCase().replace(/\s+/g, ' ').startsWith(pre))) { t.a = na; if (str(f.aKo)) t.aKo = str(f.aKo); } });
+          for (let k = wrIssues.length - 1; k >= 0; k--) if (/답이 Starter로 시작하지|의견 답이/.test(wrIssues[k])) wrIssues.splice(k, 1);
+          wrIssues.push(`자동 보정 ${bad.length}건 적용`);
+        } catch { /* 보정 실패는 무시 */ }
+      }
+    }
     const sdlg = arr(j.sdlg).map((o) => ({ a: str(o.a), b: str(o.b) })).filter((o) => o.a && o.b);
     const bset = new Set(sdlg.map((x) => norm(x.b))); // SPK Sentence 는 대화문 속 학생(B) 문장에서만 고른다
     const qOf = new Map(sdlg.map((x) => [norm(x.b), x.a]));
     const ssent = arr(j.ssent).map((o) => ({ a: qOf.get(norm(str(o.sentence))) ?? '', sentence: str(o.sentence), meaning: str(o.meaning) })).filter((o) => bset.has(norm(o.sentence)) && o.meaning && o.a);
-    return json({ wr: wr.map(({ _n, ...r }) => r), frameset, wrIssues, ssent, sdlg, dropped: { hint: wr.filter((x) => x._n < 3).length }, usage: ctx.usage, engine });
+    return json({ wr: wr.map(({ _n, _src, ...r }) => r), frameset, wrIssues, ssent, sdlg, dropped: { hint: wr.filter((x) => x._n < 3).length }, usage: ctx.usage, engine });
   } catch (e) {
     const err = e as Error & { status?: number };
     return json({ error: err.message ?? String(e) }, err.status ?? 500);
