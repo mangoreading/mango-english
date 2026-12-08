@@ -129,6 +129,28 @@ SSENT (speaking key sentences) - exactly COUNTS.ssent items
 - Choose them ONLY from the student's ("b") sentences in SDLG, copied exactly. Pick complete, self-contained answers that make sense on their own (they name who or what they are about), meaningful, natural answers that show understanding, analysis or a personal connection; prefer the simplest and shortest good ones, not the longest. Add the natural Korean translation in "meaning". Never more than the number of rounds.`;
 
 
+const TASK_C = `Produce ONE speaking SCENARIO: the plan for a discussion between an AI teacher and a young student about THIS book. A real AI will lead the live conversation from this plan (the plan is the big flow; the AI fills in small details from the SUMMARY). The first few important turns are also shown to the student beforehand as a model conversation.
+
+OUTPUT: exactly one JSON object:
+{"scenario": {"opening": "", "openingKo": "", "turns": [{"phase": "", "type": "", "skill": "", "q": "", "qKo": "", "model": "", "modelKo": "", "keys": ["", ""], "alt": [""], "evidence": "L12-14", "easier": "", "follow": "", "hint": {"words": ["", "", ""], "frame": ""}, "inModel": false}], "closing": "", "closingKo": ""}}
+
+COUNTS.turns = number of turns (one turn = one AI question + one student answer; allowed +/-1). COUNTS.model_turns = how many turns have "inModel": true (they must be the most important, spread over the whole conversation, in the same order).
+
+FLOW (in this order): warm-up (what the book is / who is in it) -> plot (events in story order, beginning, middle, end; for Nonfiction the key facts from the whole book in text order) -> problem or key idea (Fiction: the problem and feelings; Nonfiction: why something mattered or what changed) -> opinion and reason (Do you like ...? Why?) -> connect to the student's own life -> the student asks the AI a question ("Now you ask me.") and the AI answers -> closing. Cover the WHOLE book, not only the beginning. Never ask two questions about the same fact.
+- "phase": warmup | plot | problem | opinion | connect | askback.
+- "type": who | what | where | when | why | how | yesno | choice | feeling | opinion | personal | askback.
+- "skill": the main thing practised: understand (understand the question), short (short answer), sentence (answer in a full sentence), reason (give a reason), askback (ask a question).
+- LEVEL OF QUESTIONS by tier: B = mostly yes/no, choice and who/what with 1-6 word answers; I = who/what/why with one short sentence, a few reasons; A = also opinion, comparison and "what would you do?" with a sentence plus a reason. Questions get gradually harder; the first question is very easy.
+- "q": ONE short question the AI asks, naming its subject (no bare "it/they"), following the Rule 2 table for questions. "qKo": its Korean translation.
+- "model": the model STUDENT answer in ONE self-contained sentence or short answer (it names its subject), true to the book, following the Rule 2 table (lower half). It is what a good student says. "modelKo": Korean.
+- "keys": 1-3 lower-case content words (base form) that a correct answer must contain, taken from "model". "alt": 0-3 other full answers that are also correct (for open questions).
+- "evidence": the line numbers in the BOOK TEXT that prove "model" (e.g. "L12-14"); for opinion, personal and askback turns give "" and keys may be empty.
+- "easier": the same question asked in simpler words, as a choice or yes/no ("Is it A or B?"), for when the student does not understand or is silent.
+- "follow": ONE deeper follow-up question the AI may ask if the student answers well (e.g. a Why? question that the book answers); empty if none.
+- "hint": a card for a student who is stuck: "words" = 3-4 words or short phrases the student could use (the correct key word must be one of them, the others plausible but wrong for this book, random order); "frame" = the model answer with the key information replaced by "____" (it must contain "____"). For opinion/personal turns the words are useful opinion words and the frame is e.g. "I like ____ because ____."
+- "opening": the AI's first greeting and the topic, 1-2 very short sentences. "closing": a short, warm, specific closing remark (1-2 short sentences); no new questions.
+- The AI speaks in 5-8 word sentences at the book's level; opinion, personal and askback turns need no facts from the book beyond what the SUMMARY says; every fact in any "model", "easier", "follow" or "hint" must be stated in the summary or book text. Proper nouns follow Rule 7. Opinion questions have no wrong answer: "model" is just one example.`;
+
 const REVIEW = `## YOUR ROLE NOW: independent quality reviewer
 You do NOT create new content from scratch. You receive CONTENT already generated for this book (some of: guide, vocab, quiz, wr, sdlg, ssent) and check it against the rules above, the SUMMARY and the BOOK TEXT. You are strict about the things that hurt students and silent about taste.
 
@@ -237,9 +259,9 @@ Deno.serve(async (req) => {
     const P = (k: keyof typeof DEFAULTS) => cust[k] ?? DEFAULTS[k];
     const SYS_A = `${P('content.common')}\n\n${P('content.a')}`; const SYS_B = `${P('content.common')}\n\n${P('content.b')}`;
     // only: 만들 항목만 골라 요청한다(병렬 실행용). 없으면 예전처럼 part a/b 전체를 만든다
-    const ONLY_OK = ['genre', 'theme', 'guide', 'vocab', 'quiz', 'wr', 'sdlg', 'ssent'];
+    const ONLY_OK = ['genre', 'theme', 'guide', 'vocab', 'quiz', 'wr', 'sdlg', 'ssent', 'scn'];
     const only: string[] = Array.isArray(b.only) ? b.only.map(String).filter((k: string) => ONLY_OK.includes(k)) : [];
-    const part = only.length ? (only.some((k) => ['wr', 'sdlg', 'ssent'].includes(k)) ? 'b' : 'a') : (b.part === 'b' ? 'b' : 'a');
+    const part = only.length ? (only.includes('scn') ? 'c' : only.some((k) => ['wr', 'sdlg', 'ssent'].includes(k)) ? 'b' : 'a') : (b.part === 'b' ? 'b' : 'a');
     const want = (k: string) => !only.length || only.includes(k);
     const L = String(b.text ?? '').split('\n').map((x: string) => x.trim()).filter(Boolean);
     if (L.join(' ').length < 30) return json({ error: '책 원문이 없어요. 먼저 Book Summary를 만들어 주세요' }, 400);
@@ -251,6 +273,7 @@ Deno.serve(async (req) => {
     const C = { B: { vocab: 15, quiz: 10, per: [1, 1, 3, 1, 1], rounds: 10, ssent: 10 }, I: { vocab: 18, quiz: 12, per: [1, 2, 4, 2, 1], rounds: 12, ssent: 10 }, A: { vocab: 20, quiz: 14, per: [2, 3, 6, 2, 2], rounds: 14, ssent: 12 } }[tier as 'B' | 'I' | 'A'];
     const counts: Record<string, unknown> = {};
     if (part === 'a') { if (want('vocab')) counts.vocab = Array.isArray(b.must) && b.must.length ? Math.min(25, b.must.length) : C.vocab + 3; if (want('quiz')) counts.quiz = C.quiz; }
+    else if (part === 'c') { counts.turns = { B: 9, I: 12, A: 16 }[tier as 'B' | 'I' | 'A']; counts.model_turns = { B: 4, I: 5, A: 6 }[tier as 'B' | 'I' | 'A']; }
     else { if (want('wr')) { counts.wr = C.per.reduce((x, y) => x + y, 0); counts.wr_per_section = { WR01: C.per[0], WR02: C.per[1], WR03: C.per[2], WR04: C.per[3], WR05: C.per[4] }; } if (want('sdlg') || want('ssent')) { counts.rounds = C.rounds; counts.ssent = C.ssent; } }
     const lines = L.map((s, i) => `[${i + 1}] ${s}`).join('\n');
     const STOP = new Set('that this with from they them their there then than have were been what when where which would could should about into over after before while again also very just only some many more most much such each other these those said says will shall can may might must not and the for but are was has had his her him she out off its our your you who how why all any one two three came went made got put let get ask asked like look make take back down here still even ever never always every both between because though through during until against along around across another being doing done going having having'.split(' '));
@@ -305,8 +328,24 @@ Deno.serve(async (req) => {
     if (part === 'a' && want('vocab')) user += `\n\nWORD FREQUENCY IN THE BOOK (word family: count; names excluded by you): ${freqTop}`;
     const must = (Array.isArray(b.must) ? b.must : []).map((x: unknown) => str(x).toLowerCase().replace(/[^a-z' -]/g, '').slice(0, 30)).filter(Boolean).slice(0, 25);
     if (must.length && part === 'a') user += `\n\nREQUIRED VOCAB WORDS (chosen by the teacher): the vocab list must be EXACTLY these words, in this order, each in its base form: ${must.join(', ')}. Do the same full entry for each.`;
-    if (only.length) { const keys = part === 'b' ? [...(only.includes('wr') ? ['report', 'wr'] : []), ...(only.includes('sdlg') || only.includes('ssent') ? ['sdlg', 'ssent'] : [])] : only; user += `\n\nPRODUCE ONLY THESE JSON KEYS and omit every other key from the output: ${keys.join(', ')}. Ignore the instructions for the keys you are not asked to produce.`; }
+    if (only.length) { const keys = part === 'c' ? ['scenario'] : part === 'b' ? [...(only.includes('wr') ? ['report', 'wr'] : []), ...(only.includes('sdlg') || only.includes('ssent') ? ['sdlg', 'ssent'] : [])] : only; user += `\n\nPRODUCE ONLY THESE JSON KEYS and omit every other key from the output: ${keys.join(', ')}. Ignore the instructions for the keys you are not asked to produce.`; }
 
+    if (part === 'c') {
+      const j = await askJson(key, { max_tokens: 12000, system: `${P('content.common')}\n\n${TASK_C}`, messages: [{ role: 'user', content: user }], ctx });
+      const sc = (j.scenario ?? {}) as Record<string, unknown>; const nLines = L.length;
+      const okEv = (e: string) => { if (!e) return true; const nums = [...e.matchAll(/\d+/g)].map((m) => +m[0]); return nums.length > 0 && nums.every((n) => n >= 1 && n <= nLines); };
+      const bad: string[] = [];
+      const turns = arr(sc.turns).map((o, i) => {
+        const h = (o.hint ?? {}) as Record<string, unknown>; const keys = (Array.isArray(o.keys) ? o.keys : []).map((x) => str(x).toLowerCase()).filter(Boolean).slice(0, 3);
+        const words = (Array.isArray(h.words) ? h.words : []).map(str).filter(Boolean).slice(0, 4); const model = str(o.model); const ev = str(o.evidence);
+        if (!okEv(ev)) bad.push(`턴 ${i + 1}: 근거 줄 번호가 원문 범위를 벗어났어요`);
+        if (keys.some((k) => !model.toLowerCase().includes(k.slice(0, Math.max(3, k.length - 2))))) bad.push(`턴 ${i + 1}: 인정 키워드가 모범 답에 없어요`);
+        if (!str(h.frame).includes('____')) bad.push(`턴 ${i + 1}: 힌트 틀에 빈칸이 없어요`);
+        if (keys.length && !words.some((w) => keys.some((k) => w.toLowerCase().includes(k.slice(0, Math.max(3, k.length - 2)))))) bad.push(`턴 ${i + 1}: 힌트 단어에 정답 단어가 없어요`);
+        return { n: i + 1, phase: str(o.phase), type: str(o.type), skill: str(o.skill), q: str(o.q), qKo: str(o.qKo), model, modelKo: str(o.modelKo), keys, alt: (Array.isArray(o.alt) ? o.alt : []).map(str).filter(Boolean).slice(0, 3), evidence: ev, easier: str(o.easier), follow: str(o.follow), hint: { words, frame: str(h.frame) }, inModel: o.inModel === true };
+      }).filter((t) => t.q && t.model);
+      return json({ scenario: { opening: str(sc.opening), openingKo: str(sc.openingKo), turns, closing: str(sc.closing), closingKo: str(sc.closingKo) }, issues: bad, usage: ctx.usage, engine });
+    }
     if (part === 'a') {
       const j = await askJson(key, { max_tokens: 12000, system: SYS_A, messages: [{ role: 'user', content: user }], ctx });
       const allText = L.join(' ').toLowerCase(); const inBook = (w: string) => w.toLowerCase().split(/\s+/).filter(Boolean).every((q) => { const t = q.replace(/[^a-z]/g, ''); if (!t) return true; const st = t.length >= 6 ? t.slice(0, -2) : t.length >= 4 ? t.slice(0, -1) : t; return new RegExp('\\b' + st).test(allText); });
