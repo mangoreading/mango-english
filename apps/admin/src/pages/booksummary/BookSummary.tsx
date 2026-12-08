@@ -265,6 +265,13 @@ export function BookSummary() {
       res.forEach((r, k) => { if (r.status === 'fulfilled') { for (const key of jobs[k].keys) if (key in r.value) out[key] = r.value[key]; } // 이 작업이 맡은 항목만 합친다(다른 작업의 빈 항목이 덮어쓰지 않게)
          else failed.push(`${jobs[k].name}: ${(r.reason as Error).message}`); });
       const ok = (name: string) => !failed.some((f) => f.startsWith(name + ':'));
+      // ②-2 SPK Model: 시나리오를 바탕으로 학생이 읽고 따라 말할 모델 대화를 따로 만든다(자연스러운 흐름이 가장 중요)
+      let modelNote = '';
+      if (has('ssent') && ok('SPK 시나리오') && out.scenario) {
+        setBusy(`『${b.title}』 모델 대화를 만드는 중…`);
+        try { const r = await withRetry({ name: 'SPK Model', keys: [], run: () => call(['mdl'], { scenario: out.scenario }) }) as unknown as { model: unknown[]; issues: string[] }; out.ssent = r.model; if (r.issues?.length) modelNote = ' 모델 대화 확인 필요: ' + r.issues.join(' / ') + '.'; }
+        catch (e) { failed.push('SPK Model: ' + (e as Error).message); }
+      }
       // ③ 검수: 만든 내용을 책 원문·요약과 다시 대조해 사실 오류·난이도·커버리지·문항 품질을 점검하고, 확실한 문제는 고친다
       let review = '';
       const rv: Record<string, unknown> = {};
@@ -274,6 +281,7 @@ export function BookSummary() {
       if (has('wr') && ok('WRT Report') && out.wr) rv.wr = out.wr;
       if (has('sdlg') && ok('SPK') && out.sdlg) rv.sdlg = out.sdlg;
       if ((has('scn') || has('ssent')) && ok('SPK 시나리오') && out.scenario) rv.scenario = out.scenario;
+      if (has('ssent') && ok('SPK Model') && out.ssent) rv.ssent = out.ssent;
       if (Object.keys(rv).length) {
         setBusy(`『${b.title}』 만든 내용을 검수하는 중… (1~2분)`);
         try {
@@ -287,7 +295,7 @@ export function BookSummary() {
       const g = (out.guide ?? {}) as { en?: string; ko?: string };
       const lists: Record<string, unknown[]> = { ...(old.lists ?? {}) };
       if (has('vocab') && ok('Guide·Vocab')) lists.vocab = (out.vocab as unknown[]) ?? []; if (has('quiz') && ok('Quiz')) lists.quiz = (out.quiz as unknown[]) ?? [];
-      if (has('wr') && ok('WRT Report')) lists.wr = (out.wr as unknown[]) ?? []; if (has('ssent') && ok('SPK 시나리오')) lists.ssent = (((out.scenario as { turns?: { inModel?: boolean; q: string; model: string; modelKo: string; react?: string }[] } | undefined)?.turns) ?? []).filter((t) => t.inModel).map((t) => ({ a: t.q, sentence: t.model, meaning: t.modelKo, r: t.react ?? '' })); if (has('sdlg') && ok('SPK')) lists.sdlg = (out.sdlg as unknown[]) ?? [];
+      if (has('wr') && ok('WRT Report')) lists.wr = (out.wr as unknown[]) ?? []; if (has('ssent') && ok('SPK Model') && out.ssent) lists.ssent = out.ssent as unknown[]; if (has('sdlg') && ok('SPK')) lists.sdlg = (out.sdlg as unknown[]) ?? [];
       const content = { ...(row?.content ?? {}), guide: has('guide') && ok('Guide·Vocab') ? { video: old.guide?.video ?? '', en: g.en ?? '', ko: g.ko ?? '' } : (old.guide ?? { video: '', en: '', ko: '' }), lists };
       const a = (has('guide') || has('vocab') || has('quiz')) ? { theme } : null;
       const fill: Record<string, unknown> = a ? { genre } : {}; const filled: string[] = [];
@@ -297,8 +305,8 @@ export function BookSummary() {
       const { error } = await supabase.from('catalog_books').update({ ...fill, content, updated_at: new Date().toISOString() }).eq('code', b.code);
       if (error) throw new Error(error.message);
       if (jobs.length && failed.length < jobs.length) setDone((d) => new Set(d).add(b.code));
-      if (!failed.length && review) setMsg({ t: 'ok', s: '컨텐츠를 만들었어요. ' + review, keep: true });
-      if (failed.length) setMsg({ t: 'err', s: (failed.length < jobs.length ? '일부만 만들었어요. 실패한 항목: ' : '컨텐츠를 만들지 못했어요: ') + failed.join(' / ') + (failed.length < jobs.length ? ' — 실패한 항목만 선택해서 다시 생성해 주세요.' : '') + (review ? ' ' + review : ''), keep: true });
+      if (!failed.length && review) setMsg({ t: 'ok', s: '컨텐츠를 만들었어요. ' + review + modelNote, keep: true });
+      if (failed.length) setMsg({ t: 'err', s: (failed.length < jobs.length ? '일부만 만들었어요. 실패한 항목: ' : '컨텐츠를 만들지 못했어요: ') + failed.join(' / ') + (failed.length < jobs.length ? ' — 실패한 항목만 선택해서 다시 생성해 주세요.' : '') + (review ? ' ' + review : '') + modelNote, keep: true });
     } catch (e) { setMsg({ t: 'err', s: '컨텐츠를 만들지 못했어요: ' + (e as Error).message }); } finally { setBusy(''); setGenCode(''); }
   }
   async function importFile(file?: File) {
