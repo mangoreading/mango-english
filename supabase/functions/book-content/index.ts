@@ -553,6 +553,25 @@ Deno.serve(async (req) => {
         } catch { /* 보정 실패는 무시 */ }
       }
     }
+    // 사실 검증: 사실 문항(WR01~WR03, 의견 문항 제외)의 답이 원문에서 확인되는지 원문만 보고 따로 판정하고, 확인되지 않는 문항은 원문에 있는 사실만으로 다시 쓰게 한 뒤 한 번 더 검증한다
+    if (want('wr') && wr.length) {
+      const factIdx = wr.map((w, i) => ({ w, i })).filter(({ w }) => !w._op);
+      const claimsOf = (ix: number[]) => ix.map((i) => ({ id: `w${i}`, q: wr[i].q, a: wr[i].a }));
+      let bad = await verifyClaims(claimsOf(factIdx.map(({ i }) => i)));
+      if (bad.size) {
+        try {
+          const items = [...bad.keys()].map((id) => { const i = Number(id.slice(1)); const w = wr[i]; return { i, q: w.q, st: w.st, a: w.a, problem: bad.get(id) }; });
+          const rj = await askJson(key, { max_tokens: 2500, system: 'You fix report answers for Korean elementary EFL students using only the BOOK TEXT. Return JSON only.', messages: [{ role: 'user', content: `BOOK TEXT:\n${lines}\n\nEach item below has an answer "a" that a fact checker found NOT supported by the BOOK TEXT (see "problem"). Rewrite the answer so that EVERY fact in it is stated in the BOOK TEXT: remove or replace the unsupported detail (a number, a feeling, a reason, "first"/"only", a name), keep it one short natural sentence with simple words, no contractions, and keep the order word at the start ("At first,", "Then,", "Finally,") if the answer had one. The answer must still answer the question "q" and begin with the words of its starter "st" (the words before the first blank) and fill the blank. Also give: "st" = the same sentence with the key information replaced by ONE blank "____" (keep the beginning), "hint" = the 1-4 key words that fill the blank, "src" = 1-4 line numbers of the BOOK TEXT that state the fact, "aKo" = faithful Korean translation (simple 해요체; keep names in English letters). Items: ${JSON.stringify(items)}\nReturn {"fix":[{"i":0,"a":"","st":"","hint":[""],"src":[1],"aKo":""}]}` }], ctx });
+          const tmp: { i: number; a: string; st: string; hint: string[]; src: number[]; aKo: string }[] = [];
+          arr(rj.fix).forEach((f) => { const i = Number(f.i); const t = wr[i]; const na = str(f.a), ns = str(f.st); const hint = (Array.isArray(f.hint) ? f.hint : []).map((x) => str(x)).filter(Boolean).slice(0, 4);
+            if (t && !t._op && na && ns.includes('____') && hint.length && startsOk(ns, na) && bad.has(`w${i}`)) tmp.push({ i, a: na, st: ns, hint, src: (Array.isArray(f.src) ? f.src : []).map((v) => Number(v)).filter((v) => Number.isInteger(v) && v >= 1 && v <= L.length).slice(0, 4), aKo: str(f.aKo) }); });
+          const again = await verifyClaims(tmp.map((x) => ({ id: `w${x.i}`, q: wr[x.i].q, a: x.a })));
+          let fixedN = 0; tmp.forEach((x) => { if (again.has(`w${x.i}`)) return; const t = wr[x.i]; t.a = x.a; t.st = x.st; t.hint = x.hint.join(' / '); t._n = x.hint.length; if (x.src.length) t._src = x.src; if (x.aKo) t.aKo = x.aKo; fixedN++; bad.delete(`w${x.i}`); });
+          if (fixedN) wrIssues.push(`사실 검증: 원문에서 확인되지 않은 답 ${fixedN}건을 원문에 있는 사실로 다시 썼어요`);
+        } catch { /* 보정 실패는 문제로 남긴다 */ }
+      }
+      bad.forEach((why, id) => { const i = Number(id.slice(1)); wrIssues.push(`${i + 1}번 답이 원문에서 확인되지 않아요 (${why})`); });
+    }
     const sdlg = arr(j.sdlg).map((o) => ({ a: str(o.a), b: str(o.b) })).filter((o) => o.a && o.b);
     const bset = new Set(sdlg.map((x) => norm(x.b))); // SPK Sentence 는 대화문 속 학생(B) 문장에서만 고른다
     const qOf = new Map(sdlg.map((x) => [norm(x.b), x.a]));
