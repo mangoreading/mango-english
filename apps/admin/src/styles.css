@@ -457,3 +457,5 @@ h3 + .mx-sec { border-top:0; padding-top:6px; }
 .mf-page .ct-spkr { display:flex; gap:10px; } .mf-page .ct-spkl { flex:0 0 190px; color:var(--ink-3); font-size:12.5px; }
 .mf-page .ct-spkr .ok { color:#d92d3a; font-weight:700; }
 @media (max-width:1100px){ .mf-page .ct-spkr { flex-direction:column; gap:0; } .mf-page .ct-spkl { flex:none; } }
+
+.ct-wrt{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:9px;background:#e8f0fe;color:#1a56c4;font-size:11px;font-weight:700;letter-spacing:.3px}

@@ -436,7 +436,8 @@ Deno.serve(async (req) => {
       if (opinion && nb > 1 && hint2.length < 2) wrIssues.push(`${i + 1}번 두 번째 빈칸 Hint가 ${hint2.length}개예요.`);
       if (!opinion && !src.length) wrIssues.push(`${i + 1}번 근거 줄(src)이 없어요.`);
       if (!hint.length) wrIssues.push(`${i + 1}번 Hint가 없어요.`);
-      return { type: 'main', sec, q: str(o.q), qKo: str(o.qKo), a, aKo: str(o.aKo), st, hint: hint.join(' / ') + (hint2.length ? ' // ' + hint2.join(' / ') : ''), _n: hint.length, _src: src, _op: opinion };
+      const title = ({ WR01: 'INTRODUCTION', WR02: genre === 'Nonfiction' ? 'TOPIC' : 'CHARACTER', WR03: genre === 'Nonfiction' ? 'FACTS' : 'STORY', WR04: 'FAVORITE', WR05: 'OPINION' } as Record<string, string>)[sec] ?? '';
+      return { type: 'main', sec, title, q: str(o.q), qKo: str(o.qKo), a, aKo: str(o.aKo), st, hint: hint.join(' / ') + (hint2.length ? ' // ' + hint2.join(' / ') : ''), _n: hint.length, _src: src, _op: opinion };
     }).filter((o) => o.q && o.a && o.st.includes('____'));
     if (want('wr') && L.length >= 9) { const third = L.length / 3; const seen = [0, 0, 0]; wr.forEach((w) => w._src.forEach((n) => { seen[Math.min(2, Math.floor((n - 1) / third))]++; })); (['앞', '중간', '끝'] as const).forEach((nm, k) => { if (!seen[k]) wrIssues.push(`책 ${nm}부분을 근거로 하는 문항이 없어요.`); }); }
     // 자동 보정: 의견 답이 길거나, 답이 Starter로 시작하지 않으면 해당 문항만 다시 쓰게 한다

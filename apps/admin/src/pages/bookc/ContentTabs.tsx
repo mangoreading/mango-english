@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { supabase } from '../../shared/supabase';
-import { WR_QUESTIONS, WR_SECTIONS, WR_STARTERS, tierOf, type Kind } from '../../data/writingBank';
+import { WR_QUESTIONS, WR_SECTIONS, WR_STARTERS, tierOf, wrTitle, type Kind } from '../../data/writingBank';
 
 /** Book 컨텐츠 등록 팝업의 탭 화면(Guide · Vocab · Book음원 · Quiz · WRT · SPK). */
 export type Item = Record<string, string>;
@@ -183,12 +183,12 @@ export function ListTab({ k, items, onChange, edit, genre = 'Fiction', level = '
   else if (k === 'ssent') body = <table className="ct-tb"><thead><tr><th /><th>No.</th><th>A : AI Tutor (질문)</th><th>B : 학생 모범 답 (따라 말하기)</th><th>한글 번역</th><th>A : AI 반응</th></tr></thead><tbody>
     {vis.map(({ it, i }, n) => <tr className="ct-row" key={i} {...drag.row(n)}><td className="ct-tg">{rowTools(n, i)}</td><td>{n + 1}</td><td>{ed(i) ? F(i, 'a', '', true) : it.a}</td><td>{ed(i) ? F(i, 'sentence', '', true) : it.sentence}</td><td>{ed(i) ? F(i, 'meaning', '', true) : it.meaning}</td><td>{ed(i) ? F(i, 'r', '', true) : it.r}</td></tr>)}</tbody></table>;
   else if (k === 'wr') body = vis.map(({ it, i }, n) => { const hints = (it.hint ?? '').split(/\n|\//).map((x) => x.trim()).filter(Boolean); return (
-    <div className="ct-row ct-card ct-wrc" key={i} {...drag.row(n)}><div className="ct-ch">{rowTools(n, i)}<b>{n + 1}</b></div>
+    <div className="ct-row ct-card ct-wrc" key={i} {...drag.row(n)}><div className="ct-ch">{rowTools(n, i)}<b>{n + 1}</b>{(it.title || wrTitle(it.sec, genre)) && <span className="ct-wrt">{it.title || wrTitle(it.sec, genre)}</span>}</div>
       {ed(i) ? <>
         {F(i, 'q', '질문(영어)  예: What did you learn from the story?')}{F(i, 'qKo', '질문(한글)  예: 이야기에서 무엇을 배웠나요?')}
         {F(i, 'st', 'Sentence Starter  예: I learned that _________')}{F(i, 'a', '답변(Full sentence)  예: I learned that about diligence', true)}{F(i, 'aKo', '답변 한글 해석  예: 나는 성실함에 대해 배웠어요')}
-        {F(i, 'hint', 'Hint  예: diligence / believe / fun  (3~4개, / 로 구분)')}
-        {hints.length > 0 && (hints.length < 3 || hints.length > 4) && <div className="hint bad">Hint {hints.length}개 (3~4개 권장)</div>}</>
+        {F(i, 'hint', 'Hint  예: diligence / believe  (답의 핵심 단어 1~4개, / 로 구분)')}
+        {hints.length > 4 && <div className="hint bad">Hint {hints.length}개 (1~4개 권장)</div>}</>
       : full || open.has(i)
         ? <div className="ct-wrv" onClick={() => !full && toggle(i)} style={{ cursor: full ? 'default' : 'pointer' }}><div>{it.q}</div><div>{it.qKo}</div><div>{it.st}</div><div>{it.a}</div><div>{it.aKo}</div><div>{hints.length ? hints.join(' / ') : 'hint 없음'}</div></div>
         : <div className="ct-wrv ct-wrs" onClick={() => toggle(i)}><div><b>Q.</b> {it.q}</div><div><b>A.</b> {it.a}</div></div>}</div>); });
