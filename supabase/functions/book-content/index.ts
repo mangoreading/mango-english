@@ -433,11 +433,16 @@ Deno.serve(async (req) => {
         return { n: i + 1, evidence: ev, phase: str(o.phase), type: str(o.type), skill: str(o.skill), q: str(o.q), qKo: str(o.qKo), model, modelKo: str(o.modelKo), react: str(o.react), keys, alt: (Array.isArray(o.alt) ? o.alt : []).map(str).filter(Boolean).slice(0, 3), easier: str(o.easier), follow: str(o.follow), hint: { words, frame: str(h.frame) }, open: o.open === true, inModel: o.inModel === true };
       }).filter((t) => t.q && t.model);
       const turns = turnsRaw;
+      { // 사실 턴은 책의 순서(근거 줄)대로 다시 줄 세운다: 첫 턴과 열린 턴(의견·연결·되묻기)의 자리는 그대로 두고, 그 사이의 사실 턴만 정렬
+        const ev0 = (t: { evidence: string }) => { const m = t.evidence.match(/\d+/); return m ? +m[0] : 1e9; };
+        const midF = turns.slice(1).filter((t) => !t.open).sort((x, y) => ev0(x) - ev0(y)); const rest = turns.slice(1).filter((t) => t.open);
+        const re = [turns[0], ...midF, ...rest]; if (re.length === turns.length) { turns.length = 0; turns.push(...re); turns.forEach((t, i) => { t.n = i + 1; }); }
+      }
       { // 모델 대화에 들어갈 턴은 코드가 고른다: 첫 턴, 의견 1개, 마지막 되묻기, 나머지는 책 전체에 고르게 퍼진 사실 턴
         const wantM = counts.model_turns as number; const facts = turns.filter((t) => !t.open && t.n !== 1); const startOf = (t: { evidence: string }) => { const m = t.evidence.match(/\d+/); return m ? +m[0] : 0; };
         const first = turns[0]; const ask = [...turns].reverse().find((t) => t.type === 'askback') ?? turns[turns.length - 1]; const op = turns.find((t) => t.open && t.type !== 'askback' && t.phase === 'opinion') ?? turns.find((t) => t.open && t.type !== 'askback');
         const k = Math.max(0, wantM - 3); const picked = new Set<number>(); const nL = Math.max(1, nLines);
-        for (let j = 0; j < k && picked.size < facts.length; j++) { const target = ((j + 1) / (k + 1)) * nL; let best: (typeof facts)[number] | null = null; for (const t of facts) { if (picked.has(t.n) || !startOf(t)) continue; if (!best || Math.abs(startOf(t) - target) < Math.abs(startOf(best) - target)) best = t; } if (best) picked.add(best.n); }
+        for (let j = 0; j < k && picked.size < facts.length; j++) { const target = ((j + 1) / Math.max(1, k)) * nL; let best: (typeof facts)[number] | null = null; for (const t of facts) { if (picked.has(t.n) || !startOf(t)) continue; if (!best || Math.abs(startOf(t) - target) < Math.abs(startOf(best) - target)) best = t; } if (best) picked.add(best.n); }
         const whyT = facts.find((t) => t.type === 'why' && startOf(t)); if (whyT && !picked.has(whyT.n) && picked.size) { const ps = [...picked].map((n) => turns.find((t) => t.n === n)!); const rep0 = ps.sort((x, y) => Math.abs(startOf(x) - startOf(whyT)) - Math.abs(startOf(y) - startOf(whyT)))[0]; if (rep0 && !ps.some((t) => t.type === 'why')) { picked.delete(rep0.n); picked.add(whyT.n); } }
         turns.forEach((t) => { t.inModel = t === first || t === ask || t === op || picked.has(t.n); });
       }
