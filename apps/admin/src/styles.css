@@ -269,7 +269,7 @@ h3 + .mx-sec { border-top:0; padding-top:6px; }
 .mf-page .bc-modal { position:absolute; top:5.5vh; bottom:3.5vh; left:1.75vw; right:1.75vw; background:#fff; display:flex; flex-direction:column; border-radius:4px; box-shadow:0 12px 40px rgba(0,0,0,.35); overflow:hidden; }
 .mf-page .bc-head { background:var(--navy); color:#fff; display:flex; justify-content:space-between; align-items:center; padding:0 22px; height:52px; font-size:17px; flex:none; }
 .mf-page .bc-head button { background:none; border:0; color:#fff; font-size:22px; }
-.mf-page .bc-body { flex:1; min-height:0; display:grid; grid-template-columns:clamp(200px,11vw,260px) clamp(460px,30vw,640px) minmax(0,1fr); gap:0; }
+.mf-page .bc-body { flex:1; min-height:0; display:grid; grid-template-columns:clamp(200px,11vw,260px) clamp(506px,33vw,704px) minmax(0,1fr); gap:0; }
 .mf-page .bc-col { padding:16px 18px; min-height:0; overflow-y:auto; border-right:1px solid var(--line); }
 .mf-page .bc-col h3 { margin:0 0 12px; font-size:18px; }
 .mf-page .bc-ed { border-right:0; display:flex; flex-direction:column; }
