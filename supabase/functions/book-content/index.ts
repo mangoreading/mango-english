@@ -136,7 +136,7 @@ OUTPUT: exactly one JSON object:
 
 COUNTS.turns = number of turns (one turn = one AI question + one student answer; allowed +/-1). COUNTS.model_turns = how many turns have "inModel": true (they must be the most important, spread over the whole conversation, in the same order).
 
-FLOW (in this order): warm-up (what the book is / who is in it) -> plot (events in story order, beginning, middle, end; for Nonfiction the key facts from the whole book in text order) -> problem or key idea (Fiction: the problem and feelings; Nonfiction: why something mattered or what changed) -> opinion and reason (Do you like ...? Why?) -> connect to the student's own life -> the student asks the AI a question ("Now you ask me.") and the AI answers -> closing. Cover the WHOLE book, not only the beginning. Never ask two questions about the same fact.
+FLOW (in this order): warm-up (what the book is / who is in it) -> plot (events in story order, beginning, middle, end; for Nonfiction the key facts from the whole book in text order) -> problem or key idea (Fiction: the problem and feelings; Nonfiction: why something mattered or what changed) -> opinion and reason (Do you like ...? Why?) -> connect to the student's own life -> the student asks the AI a question ("Now you ask me.") and the AI answers -> closing. Cover the WHOLE book, not only the beginning. Never ask two questions about the same fact. The "askback" turn ("Now you ask me.") is ALWAYS the LAST turn; opinion and personal turns come before it. Plot turns follow the order of the book text and must reach the END of the book (for Nonfiction: include at least one turn about the final part, e.g. today or the future).
 - "phase": warmup | plot | problem | opinion | connect | askback.
 - "type": who | what | where | when | why | how | yesno | choice | feeling | opinion | personal | askback.
 - "skill": the main thing practised: understand (understand the question), short (short answer), sentence (answer in a full sentence), reason (give a reason), askback (ask a question).
@@ -344,6 +344,8 @@ Deno.serve(async (req) => {
         if (keys.length && !words.some((w) => keys.some((k) => w.toLowerCase().includes(k.slice(0, Math.max(3, k.length - 2)))))) bad.push(`턴 ${i + 1}: 힌트 단어에 정답 단어가 없어요`);
         return { n: i + 1, phase: str(o.phase), type: str(o.type), skill: str(o.skill), q: str(o.q), qKo: str(o.qKo), model, modelKo: str(o.modelKo), keys, alt: (Array.isArray(o.alt) ? o.alt : []).map(str).filter(Boolean).slice(0, 3), easier: str(o.easier), follow: str(o.follow), hint: { words, frame: str(h.frame) }, inModel: o.inModel === true };
       }).filter((t) => t.q && t.model);
+      if (turns.length && turns[turns.length - 1].type !== 'askback') bad.push('마지막 턴이 되묻기(askback)가 아니에요');
+      if (turns.some((t, i) => t.type === 'askback' && i < turns.length - 1)) bad.push('되묻기 턴이 마지막이 아니에요');
       return json({ scenario: { opening: str(sc.opening), openingKo: str(sc.openingKo), turns, closing: str(sc.closing), closingKo: str(sc.closingKo) }, issues: bad, usage: ctx.usage, engine });
     }
     if (part === 'a') {
