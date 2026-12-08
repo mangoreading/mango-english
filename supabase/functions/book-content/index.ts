@@ -83,26 +83,24 @@ QUIZ - exactly COUNTS.quiz multiple-choice questions
 - Answer options: each of a-d is a natural, complete phrase that fits the question grammatically (with its article, e.g. "The sky", not "Sky is falling"; a full sentence when the question asks "Why/What did…"). The four options must be similar in length: the correct one must NOT be clearly the longest.
 - "quote": the SHORTEST passage (one sentence, or two or three consecutive sentences) from the BOOK TEXT that on its own proves the correct answer, copied EXACTLY as written; it must be ONE continuous passage from the text (consecutive sentences only, never pieces from different places). It must contain the key information of the answer itself (for a "who" question the sentence must name or clearly show who; for a "why" question it must state the reason; for a "how it is solved" question it must show the key step). If the best sentence starts with "It", "He", "She" or "They", include the previous sentence so the reader knows who or what is meant. Do not use a line that only mentions the topic. For the ending / theme question quote the lines that show the ending. It may be an empty string only if truly nothing supports it (rare).`;
 
-const TASK_B = `You also receive WRITING QUESTION BANK: standard questions for this book's genre and tier, each with its section id (WR01 book intro, WR02 characters & setting (Nonfiction: subject & features), WR03 story summary (Nonfiction: key facts), WR04 most impressive part, WR05 my thoughts), a Korean translation and a standard sentence starter.
+const TASK_B = `WRITING SECTIONS: WR01 book intro, WR02 characters & setting (Nonfiction: subject & features), WR03 story summary (Nonfiction: key facts), WR04 most impressive part, WR05 my thoughts.
 
 Produce these keys:
 {
  "report": [{"sec": "WR01", "s": ""}],
- "wr": [{"sec": "WR01", "q": "", "qKo": "", "a": "", "aKo": "", "st": "", "hint": ["", "", ""]}],
+ "frameset": "problem", "wr": [{"n": 1, "sec": "WR01", "x": "", "q": "", "qKo": "", "a": "", "aKo": "", "st": "", "hint": ["", "", ""]}],
  "sdlg": [{"a": "", "b": ""}],
  "ssent": [{"round": 1, "sentence": "", "meaning": ""}]
 }
 
-WR (writing) - FIXED QUESTION FRAMES + FREE QUESTIONS. Exactly COUNTS.wr sets, in this order of sections with COUNTS.wr_per_section sets each: WR01, WR02, WR03, WR04, WR05.
-The students practise the SAME Book Report format on every book, so the questions come from fixed frames. Use the frame wording EXACTLY (fill [X] with the real name or topic of this book, and translate it into Korean consistently). "FREE" = a question you write yourself about something that matters in THIS book and is not covered by the other questions (a key attempt, an important person or place, a surprising event); it must be short, simple, name its subject, and have ONE clear answer.
-FRAMES for Fiction books with a clear problem (use the Summary problem/solution):
- Tier B (7 sets): WR01 "What kind of story is it?" | WR02 "Who is the main character?" | WR03 "What was the problem?" ; FREE ; "How was the problem solved?" | WR04 "Which part do you like, and why?" | WR05 "What did you learn from the story?"
- Tier I (10 sets): WR01 "What kind of story is it?" | WR02 "Who is the main character?" ; "Where does the story happen?" | WR03 "What was the problem?" ; FREE ; FREE ; "How was the problem solved?" | WR04 "Which part do you like?" ; "Why do you like [that part]?" | WR05 "What did you learn from the story?"
- Tier A (15 sets): WR01 "What kind of story is it?" ; "What is the story about?" | WR02 "Who is the main character?" ; "What is [X] like?" ; "Where does the story happen?" | WR03 "What was the problem?" ; "What did [X] try first?" ; FREE ; FREE ; "What was the key clue or turning point?" ; "How was the problem solved?" | WR04 "Which part do you like?" ; "Why do you like [that part]?" | WR05 "What did you learn from the story?" ; "Would you recommend this book? Why?"
-Fiction books WITHOUT a clear problem (the Summary problem is empty or weak, e.g. a day-in-the-life or pattern story): keep every frame above but replace "What was the problem?" with "What happened at the beginning?", the middle WR03 frames with "What happened in the middle?", and "How was the problem solved?" with "How did the story end?".
+WR (writing) - FIXED SLOTS + FREE QUESTIONS. The students practise the SAME Book Report format on every book, so the report has fixed SLOTS. You receive the slot list with the book (SLOTS_PROBLEM and SLOTS_NOPROBLEM for fiction, SLOTS for nonfiction). Each slot has "n", "sec", "kind", "q" (the fixed question; "[X]" stands for this book's real name or topic) and "qKo".
+- Fiction: if the Summary shows a clear problem use SLOTS_PROBLEM; if the book has no real problem (a day-in-the-life, pattern or list-like story) use SLOTS_NOPROBLEM. Put the chosen list in "frameset" ("problem" or "noproblem"; nonfiction: "nonfiction"). Output EXACTLY one "wr" item per slot of that list, in the same order, with the same "n" and "sec".
+- kind "fact": the fixed question is answered with a fact from the book. kind "opinion": answered with the student's own idea (the sentence starter is fixed by the system). kind "free": q is empty in the list and YOU write q and qKo: a short, simple question that names its subject, has ONE clear answer and asks about the key attempt, the key clue or turning point, or an important person or place that moves the plot (nonfiction: one surprising or important fact); never a small detail of one scene (a colour, a number, what a side character did) unless that detail is the key clue.
+- For fixed slots copy q exactly (replace [X] with the real name or topic and also give that name or topic in "x"); the system overwrites q and qKo of fixed slots, except that "[X]" slots need your natural Korean qKo (keep names in English letters).
+- ARC: read together, the answers must cover (1) who and where, (2) the problem or main event, (3) the turning point or key clue, (4) how it ends (who, what, why), (5) the student's opinion. For tier A the WR03 answers also come from the beginning, the middle and the end of the book text. Nonfiction: the fact answers come from the beginning, the middle and the end of the book, in text order.
+- The sentence starter order word follows the slot: problem / beginning -> "At first, ..."; the middle / key clue / FREE -> "Then, ..." / "After that, ..." / "Next, ..."; solved / end -> "Finally, ..."; nonfiction facts -> "One important fact is ...", "Another fact is ...", "I also learned that ...".
 For these books: "What happened at the beginning?" = who/where and the event that starts the story; "What happened in the middle?" = the repeated or main event told as a plain sentence about what the character DID (never a quotation, never a line of dialogue in quote marks); "How did the story end?" = what the characters were doing or what the situation was at the very end, in ONE clear sentence that a reader who has not read the book understands (never "reached" or "arrived" alone without saying why or what happens). The WR01 answer names the kind of story the Summary overview gives (e.g. a folk tale, a funny story, an animal story); a lesson sentence must follow from what the story shows (e.g. a character who panics for no reason: "I learned to check before I get scared.").
-Nonfiction books: WR01 "What is this book about?" ; WR02 "What is [topic]?" (A also "What does [topic] look like or do?") ; WR03 "What is the first important fact about [topic]?", then "the second", "the third" ..., FREE for a surprising fact, and the last one "What is one more fact?" ; WR04 "Which fact do you like, and why?" ; WR05 "What did you learn from this book?". Use the same counts per section as above (fill extra WR03 slots with further ordinal fact questions). SPREAD the WR03 fact questions across the WHOLE book in text order: the first fact comes from the beginning, the last ("one more fact") from the end, and the others from the middle parts; never take all facts from the first half. Extra WR02 questions ask what the topic is or does (its main purpose), never about minor appearance details.
-Keep the Sentence Starter order word matched to the frame: "What was the problem?" -> "At first, ..."; the middle FREE / key clue -> "Then, ..." / "After that, ..."; "How was the problem solved?" / "How did the story end?" -> "Finally, ...".
+Nonfiction books: SPREAD the fact questions across the WHOLE book in text order: the first fact comes from the beginning, the last ("one more fact") from the end, and the others from the middle parts; never take all facts from the first half. WR02 questions ask what the topic is or does (its main purpose), never about minor appearance details.
 HOW TO WRITE (answers are planned as ONE report):
 STEP 1 - write "report": for every set in order, the model answer sentence, planned so that read together the sentences are ONE short, coherent, specific Book Report covering the book's skeleton: Introduction -> Plot -> Opinion -> Conclusion. Use the Summary (overview, characters, plot beginning/middle/end, problem, solution, clues) as the skeleton. The number of sets is fixed, so COMPRESS: one sentence may join two or three minor events; keep the main problem, the key clue or turning point and HOW the problem ends; drop side events; use the FREE slots for the most important thing the fixed frames would miss.
    - Each sentence must be the single obvious answer to its own frame question; do not state the same fact twice.
@@ -115,11 +113,14 @@ STEP 1 - write "report": for every set in order, the model answer sentence, plan
    - The verb tense of the answer agrees with the question: "What did you learn?" -> "I learned to ...". No contractions (he's, don't): write "he is", "do not".
    - Every sentence is a COMPLETE sentence with a subject and a verb (never starting with "Because", "And", "So"), ONE short sentence with simple words following the Rule 2 table, with real names, objects and actions from the book, never "something" or "many things".
 STEP 2 - for each report sentence make one "wr" set:
-   - "q" = the frame question (or your FREE question), "qKo" = its Korean translation.
+   - "n" = the slot number, "x" = the name or topic put into "[X]" (else ""), "q" = the slot question (or your FREE question), "qKo" = its Korean translation.
    - "a" = that report sentence, exactly. "aKo" = its natural Korean translation (simple 해요체; add nothing, leave nothing out; keep book titles and character names in English letters exactly as in the book (Nate the Great는, Sludge가), never transliterate or translate them).
-   - "st": the sentence starter = the same sentence as "a" with the key information replaced by a blank "____" (keep the beginning so a student can finish it; use the bank's starter wording when it fits). It must contain at least one "____".
-   - "hint": 3-4 words or short phrases a student could choose to fill the blank. The exact correct filler MUST be one of them; the others are plausible but wrong for this book. Random order.
-The WRITING QUESTION BANK is only a reference for the wording of questions and starters.
+   - "st" (sentence starter) and "hint" depend on the tier and the slot kind:
+     * opinion slots: the system sets "st"; write "a" so that it completes that starter exactly (blanks filled with the student's own idea in a natural sentence; never repeat a reason that is already printed in the starter). "hint" = a word bank of 3-6 short words from the book or feeling words the student may use (e.g. "monster / digging / funny / exciting"); there is no single correct filler and no wrong hint.
+     * fact and free slots, tier B: "st" = the same sentence as "a" with ONE key piece replaced by ONE blank "____" (keep the beginning); "hint" = 3-4 choices, the exact correct filler is one of them, the others plausible but wrong for this book (same kind of word, not also acceptable), random order.
+     * fact and free slots, tier I: "st" = only the opening words of "a" up to where the book-specific content starts, then "____." (e.g. "At first, ____."); "hint" = 3-4 words or short phrases from the book that the answer uses (a word bank).
+     * fact and free slots, tier A: "st" = a short opener of 1-3 words + "____." (e.g. "At first, ____."); "hint" = 3-4 key words of the answer.
+     In every case "st" contains at least one "____" and the beginning of "a" equals the beginning of "st" (before the first blank).
 SDLG (speaking dialogue) - exactly COUNTS.rounds rounds. One round = one item: "a" = the AI tutor (teacher) asks, "b" = the student answers.
 - "a" is always a question ending with "?"; "b" answers it truthfully from the book. Casual, natural conversation between a teacher and a young student. Each utterance is ONE sentence only (no compound or complex sentences), following the Lexile length guide; the student's sentences are especially simple and short but SELF-CONTAINED: each one names its subject (e.g. "Karl Benz built the first petrol car.", "Steam vehicles were hard to control."), never just "They…" or "It…" without a noun, so that it makes sense without the question.
 - The student's answer must answer EXACTLY what the tutor asked (same topic, same person or thing) and must be fully stated in the book or follow directly from it. Never ask a "Why" question unless the book states the reason in words; opinion questions ("Would you like to…?") are answered in ONE sentence with yes/no plus a reason about the same thing asked ("Yes, I would, because it looks fun.").
@@ -261,6 +262,54 @@ async function askJson(key: string, body: Record<string, unknown>): Promise<Reco
 const str = (x: unknown) => (typeof x === 'string' ? x.trim() : '');
 const arr = (x: unknown): Record<string, unknown>[] => (Array.isArray(x) ? x.filter((o) => o && typeof o === 'object') as Record<string, unknown>[] : []);
 const norm = (s: string) => s.toLowerCase().replace(/[“”"’']/g, "'").replace(/\s+/g, ' ').trim();
+
+// ---- WRT 고정 슬롯: 질문(영/한)·순서·개수는 코드가 정하고, AI는 답·starter·hint·FREE 질문만 만든다 ----
+type WrSlot = { sec: string; kind: 'fact' | 'free' | 'opinion'; q: string; qKo: string; st?: string };
+const sl = (sec: string, kind: WrSlot['kind'], q: string, qKo: string, st?: string): WrSlot => ({ sec, kind, q, qKo, ...(st ? { st } : {}) });
+const FREEQ = (): WrSlot => sl('WR03', 'free', '', '');
+function wrSlots(tier: string, genre: string, noProb: boolean): WrSlot[] {
+  const T = tier as 'B' | 'I' | 'A';
+  if (genre === 'Nonfiction') {
+    const fact = (o: string) => sl('WR03', 'fact', `What is the ${o} important fact about [X]?`, '');
+    const more = sl('WR03', 'fact', 'What is one more fact?', '또 다른 사실은 무엇인가요?');
+    const out: WrSlot[] = [];
+    out.push(sl('WR01', 'fact', 'What is this book about?', '이 책은 무엇에 관한 책인가요?'));
+    if (T === 'A') out.push(sl('WR01', 'fact', 'What makes this topic interesting?', '이 주제의 어떤 점이 흥미로운가요?'));
+    out.push(sl('WR02', 'fact', 'What is [X]?', ''));
+    if (T !== 'B') out.push(sl('WR02', 'fact', 'What does [X] look like or do?', ''));
+    if (T === 'A') out.push(sl('WR02', 'fact', 'Where can we find [X]?', ''));
+    out.push(fact('first'), fact('second'));
+    if (T === 'A') out.push(fact('third'), fact('fourth'));
+    if (T !== 'B') out.push(FREEQ());
+    out.push(more);
+    if (T === 'B') out.push(sl('WR04', 'opinion', 'Which fact do you like, and why?', '어떤 사실이 좋고, 왜 좋나요?', 'I like the fact that ____ because ____.'));
+    else out.push(sl('WR04', 'opinion', 'Which fact do you like?', '어떤 사실이 가장 마음에 들었나요?', T === 'I' ? 'I like the fact that ____.' : 'The fact I like the most is ____.'), sl('WR04', 'opinion', 'Why do you like that fact?', '그 사실이 왜 마음에 들었나요?', 'I like it because ____.'));
+    out.push(sl('WR05', 'opinion', 'What did you learn from this book?', '이 책에서 무엇을 배웠나요?', 'I learned that ____.'));
+    if (T === 'A') out.push(sl('WR05', 'opinion', 'Would you recommend this book? Why?', '이 책을 추천하나요? 그 이유는 무엇인가요?', 'I would recommend this book because ____.'));
+    return out;
+  }
+  const first = noProb ? sl('WR03', 'fact', 'What happened at the beginning?', '처음에는 무슨 일이 일어났나요?') : sl('WR03', 'fact', 'What was the problem?', '문제는 무엇이었나요?');
+  const solved = noProb ? sl('WR03', 'fact', 'How did the story end?', '이야기는 어떻게 끝났나요?') : sl('WR03', 'fact', 'How was the problem solved?', '문제는 어떻게 해결되었나요?');
+  const mid = noProb ? sl('WR03', 'fact', 'What happened in the middle?', '중간에는 무슨 일이 일어났나요?') : FREEQ();
+  const out: WrSlot[] = [];
+  out.push(sl('WR01', 'fact', 'What kind of story is it?', '이것은 어떤 종류의 이야기인가요?'));
+  if (T === 'A') out.push(sl('WR01', 'fact', 'What is the story about?', '이 이야기는 무엇에 관한 이야기인가요?'));
+  out.push(sl('WR02', 'fact', 'Who is the main character?', '주인공은 누구인가요?'));
+  if (T === 'A') out.push(sl('WR02', 'fact', 'What is [X] like?', ''));
+  if (T !== 'B') out.push(sl('WR02', 'fact', 'Where does the story happen?', '이야기는 어디에서 일어나나요?'));
+  out.push(first);
+  if (T === 'A') out.push(sl('WR03', 'fact', noProb ? 'What did [X] do first?' : 'What did [X] try first?', ''));
+  out.push(mid);
+  if (T !== 'B') out.push(FREEQ());
+  if (T === 'A') out.push(noProb ? sl('WR03', 'fact', 'What was the most important event?', '가장 중요한 사건은 무엇이었나요?') : sl('WR03', 'fact', 'What was the key clue or turning point?', '중요한 단서나 전환점은 무엇이었나요?'));
+  out.push(solved);
+  if (T === 'B') out.push(sl('WR04', 'opinion', 'Which part do you like, and why?', '어느 부분이 좋고, 왜 좋나요?', 'I like the ____ part because ____.'));
+  else out.push(sl('WR04', 'opinion', 'Which part do you like?', '어느 부분이 가장 좋았나요?', T === 'I' ? 'I like the part when ____.' : 'The part I like the most is ____.'), sl('WR04', 'opinion', 'Why do you like that part?', '그 부분이 왜 좋았나요?', 'I like it because ____.'));
+  out.push(sl('WR05', 'opinion', 'What did you learn from the story?', '이야기에서 무엇을 배웠나요?', 'I learned that ____.'));
+  if (T === 'A') out.push(sl('WR05', 'opinion', 'Would you recommend this book? Why?', '이 책을 추천하나요? 그 이유는 무엇인가요?', 'I would recommend this book because ____.'));
+  return out;
+}
+const slotView = (a: WrSlot[]) => a.map((x, i) => ({ n: i + 1, sec: x.sec, kind: x.kind, q: x.q, qKo: x.qKo }));
 
 Deno.serve(async (req) => {
   reqStart = Date.now();
@@ -415,18 +464,29 @@ Deno.serve(async (req) => {
       return json({ genre: str(j.genre) === 'Nonfiction' ? 'Nonfiction' : 'Fiction', theme: str(j.theme).slice(0, 40), guide: { en: str(g.en), ko: str(g.ko) }, vocab, quiz, dropped: { quote: quiz.filter((x) => !x.quote).length, vocabNotInText: vocabOff }, usage: ctx.usage, engine });
     }
 
-    const bank = Array.isArray(b.bank) ? b.bank.slice(0, 80).map((x: Record<string, string>) => `${str(x.sec)} | ${str(x.q)} | ${str(x.qKo)} | ${str(x.st)}`).join('\n') : '';
-    if (want('wr')) user += `\n\nWRITING QUESTION BANK (sec | question | Korean | standard starter):\n${bank}`;
+    if (want('wr')) user += `\n\nWRITING SLOTS (tier ${tier}; use exactly one list): ${JSON.stringify(genre === 'Nonfiction' ? { SLOTS: slotView(wrSlots(tier, genre, false)) } : { SLOTS_PROBLEM: slotView(wrSlots(tier, genre, false)), SLOTS_NOPROBLEM: slotView(wrSlots(tier, genre, true)) })}`;
     const j = await askJson(key, { max_tokens: 12000, system: SYS_B, messages: [{ role: 'user', content: user }], ctx });
-    const wr = arr(j.wr).map((o) => {
-      let hint = (Array.isArray(o.hint) ? o.hint : String(o.hint ?? '').split('/')).map((x) => str(x)).filter(Boolean).slice(0, 4);
-      return { type: 'main', sec: /^WR0[1-5]$/.test(str(o.sec)) ? str(o.sec) : '', q: str(o.q), qKo: str(o.qKo), a: str(o.a), aKo: str(o.aKo), st: str(o.st), hint: hint.join(' / '), _n: hint.length };
-    }).filter((o) => o.q && o.a && o.st.includes('____'));
+    const nfBook = genre === 'Nonfiction'; const frameset = nfBook ? 'nonfiction' : str(j.frameset) === 'noproblem' ? 'noproblem' : 'problem';
+    const slots = wrSlots(tier, genre, frameset === 'noproblem'); const rawWr = arr(j.wr) as Record<string, unknown>[]; const wrIssues: string[] = [];
+    if (want('wr') && rawWr.length !== slots.length) wrIssues.push(`슬롯 ${slots.length}개 중 ${rawWr.length}개가 만들어졌어요.`);
+    const wr = want('wr') ? slots.map((slot, i) => {
+      const o = rawWr.find((r) => Number(r.n) === i + 1) ?? rawWr[i] ?? {}; const x = str(o.x);
+      const hint = (Array.isArray(o.hint) ? o.hint : String(o.hint ?? '').split('/')).map((h) => str(h)).filter(Boolean).slice(0, slot.kind === 'opinion' ? 6 : 4);
+      let q = slot.q; let qKo = slot.qKo;
+      if (slot.kind === 'free') { q = str(o.q); qKo = str(o.qKo); if (!q.endsWith('?')) wrIssues.push(`${i + 1}번 FREE 질문이 질문 형태가 아니에요.`); }
+      else if (slot.q.includes('[X]')) { if (!x) wrIssues.push(`${i + 1}번 [X]에 들어갈 이름이 없어요.`); q = x ? slot.q.replace('[X]', x) : str(o.q); qKo = str(o.qKo); }
+      const st = slot.st ?? str(o.st); const a = str(o.a);
+      if (!st.includes('____')) wrIssues.push(`${i + 1}번 Starter에 빈칸이 없어요.`);
+      const pre = st.split('____')[0].trim().toLowerCase().replace(/\s+/g, ' '); if (pre && !a.toLowerCase().replace(/\s+/g, ' ').startsWith(pre)) wrIssues.push(`${i + 1}번 답이 Starter로 시작하지 않아요.`);
+      if (tier === 'B' && slot.kind !== 'opinion' && (st.match(/____/g) ?? []).length !== 1) wrIssues.push(`${i + 1}번 Starter 빈칸이 1개가 아니에요.`);
+      if (hint.length < 3) wrIssues.push(`${i + 1}번 Hint가 ${hint.length}개예요.`);
+      return { type: 'main', sec: slot.sec, kind: slot.kind, q, qKo, a, aKo: str(o.aKo), st, hint: hint.join(' / '), _n: hint.length };
+    }).filter((o) => o.q && o.a && o.st.includes('____')) : [];
     const sdlg = arr(j.sdlg).map((o) => ({ a: str(o.a), b: str(o.b) })).filter((o) => o.a && o.b);
     const bset = new Set(sdlg.map((x) => norm(x.b))); // SPK Sentence 는 대화문 속 학생(B) 문장에서만 고른다
     const qOf = new Map(sdlg.map((x) => [norm(x.b), x.a]));
     const ssent = arr(j.ssent).map((o) => ({ a: qOf.get(norm(str(o.sentence))) ?? '', sentence: str(o.sentence), meaning: str(o.meaning) })).filter((o) => bset.has(norm(o.sentence)) && o.meaning && o.a);
-    return json({ wr: wr.map(({ _n, ...r }) => r), ssent, sdlg, dropped: { hint: wr.filter((x) => x._n < 3).length }, usage: ctx.usage, engine });
+    return json({ wr: wr.map(({ _n, ...r }) => r), frameset, wrIssues, ssent, sdlg, dropped: { hint: wr.filter((x) => x._n < 3).length }, usage: ctx.usage, engine });
   } catch (e) {
     const err = e as Error & { status?: number };
     return json({ error: err.message ?? String(e) }, err.status ?? 500);
