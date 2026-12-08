@@ -1,5 +1,5 @@
 // Book Summary: 책 원문(음원을 글자로 바꾼 것)을 읽고 학습 컨텐츠의 기준이 되는 요약 정보를 만든다.
-// 본사(hq_admin / hq_editor)만 쓸 수 있다. Anthropic API 키는 Supabase 비밀 값 ANTHROPIC_API_KEY 에서만 읽는다.
+// 본사(hq_admin / hq_editor)만 쓸 수 있다. OpenAI API 키는 Supabase 비밀 값 OPENAI_API_KEY 에서만 읽는다.
 //
 // 세 단계(mode)로 나뉘어 있어서 화면이 차례로 부른다(한 번에 오래 걸리지 않게):
 //   'summary' : 줄 번호를 붙인 원문에서 요약을 뽑는다. 모든 항목에 근거 줄 번호 [L12] 가 붙는다.
@@ -7,7 +7,8 @@
 //   'info'    : 웹 검색으로 책 정보(저자·삽화가·출간연도·시리즈)를 확인한다. 줄거리에는 쓰지 않는다.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 
-const MODEL = Deno.env.get('BOOK_SUMMARY_MODEL') ?? 'claude-sonnet-5-5';
+const MODEL = Deno.env.get('OPENAI_TEXT_MODEL') ?? 'gpt-6.2-sol';
+const EFFORT = Deno.env.get('OPENAI_REASONING_EFFORT') ?? 'low'; // 추론 정도(low / medium / high). 낮을수록 빠르고 저렴
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
 
@@ -181,16 +182,36 @@ function applyOps(sum: Sum, ops: Op[], n: number) {
   return { done, skipped };
 }
 
+let lastStop = ''; let lastLen = 0; let reqStart = Date.now(); const elapsed = () => Date.now() - reqStart;
 async function claude(key: string, body: Record<string, unknown>): Promise<string> {
-  const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, body: JSON.stringify({ model: MODEL, ...body }) });
-  if (!r.ok) throw Object.assign(new Error('AI 응답 오류 ' + r.status + ' ' + (await r.text()).slice(0, 300)), { status: 502 });
-  const d = await r.json();
-  return (d.content ?? []).filter((c: { type?: string }) => c.type === 'text').map((c: { text?: string }) => c.text ?? '').join('\n').trim();
+  // OpenAI Responses API 로 요청한다(함수 이름은 예전 그대로 둠). 일시적 오류(429 · 5xx)는 잠깐 쉬었다가 다시 시도한다
+  const msgs = (body.messages ?? []) as { content: string }[];
+  const req: Record<string, unknown> = { model: MODEL, instructions: body.system, input: msgs.map((m) => m.content).join('\n\n'), max_output_tokens: Number(body.max_tokens ?? 8000) + 8000, reasoning: { effort: EFFORT } };
+  if (body.tools) req.tools = body.tools;
+  let last = '';
+  for (let t = 0; t < 3; t++) {
+    if (t) { if (elapsed() > 60000) break; await new Promise((r) => setTimeout(r, t * 3000)); }
+    let r: Response;
+    try { r = await fetch('https://api.openai.com/v1/responses', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'content-type': 'application/json' }, body: JSON.stringify(req) }); }
+    catch (e) { last = '네트워크 오류 ' + (e as Error).message; continue; }
+    if (r.ok) {
+      const d = await r.json();
+      let out = String(d.output_text ?? '');
+      if (!out) for (const it of (d.output ?? []) as { type?: string; content?: { type?: string; text?: string }[] }[]) if (it.type === 'message') for (const c of it.content ?? []) if (c.type === 'output_text') out += (c.text ?? '') + '\n';
+      out = out.trim(); lastStop = String(d.incomplete_details?.reason ?? d.status ?? ''); lastLen = out.length; return out;
+    }
+    const txt = (await r.text()).slice(0, 300);
+    if (r.status === 400 && /reasoning/i.test(txt) && req.reasoning) { delete req.reasoning; t--; continue; } // 추론 설정을 받지 않는 모델이면 빼고 다시
+    last = 'AI 응답 오류 ' + r.status + ' ' + txt;
+    if (!(r.status === 429 || r.status >= 500)) break;
+  }
+  throw Object.assign(new Error(last), { status: 502 });
 }
 const lastJson = (s: string) => { const all = [...s.matchAll(/\{[\s\S]*\}/g)]; const m = all.length ? all[all.length - 1][0] : ''; if (!m) throw Object.assign(new Error('AI 답을 읽지 못했어요'), { status: 502 }); return JSON.parse(m); };
 const numbered = (L: string[]) => L.map((s, i) => `[${i + 1}] ${s}`).join('\n');
 
 Deno.serve(async (req) => {
+  reqStart = Date.now();
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   try {
     const url = Deno.env.get('SUPABASE_URL')!;
@@ -201,14 +222,14 @@ Deno.serve(async (req) => {
     const { data: prof } = await asUser.from('profiles').select('role').eq('id', u.user.id).maybeSingle();
     if (!prof || !['hq_admin', 'hq_editor'].includes(prof.role)) return json({ error: '본사 계정만 쓸 수 있어요' }, 403);
 
-    const key = Deno.env.get('ANTHROPIC_API_KEY');
-    if (!key) return json({ error: 'ANTHROPIC_API_KEY 가 설정되어 있지 않아요' }, 500);
+    const key = Deno.env.get('OPENAI_API_KEY');
+    if (!key) return json({ error: 'OPENAI_API_KEY 가 설정되어 있지 않아요' }, 500);
     const b = await req.json();
     const mode = String(b.mode ?? 'summary');
     const head = `Title: ${String(b.title ?? '').slice(0, 200)}\nSeries: ${String(b.series ?? '').slice(0, 200)}\nLevel: ${String(b.level ?? '')}  Lexile: ${String(b.lexile ?? '')}`;
 
     if (mode === 'info') {
-      const out = await claude(key, { max_tokens: 2000, system: SYS_INFO, tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 4 }], messages: [{ role: 'user', content: head }] });
+      const out = await claude(key, { max_tokens: 2000, system: SYS_INFO, tools: [{ type: 'web_search' }], messages: [{ role: 'user', content: head }] });
       const j = lastJson(out);
       return json({ info: { title: str(j.title), author: str(j.author), illustrator: str(j.illustrator), year: str(j.year), publisher: str(j.publisher), series: str(j.series), seriesOrder: str(j.seriesOrder), readingLevel: str(j.readingLevel), pages: str(j.pages).replace(/[^0-9]/g, '').slice(0, 4), note: str(j.note), sources: arr(j.sources).map((s) => { const o = s as Record<string, unknown>; return { title: str(o.title), url: str(o.url) }; }).filter((s) => /^https?:\/\//.test(s.url)).slice(0, 6) } });
     }
