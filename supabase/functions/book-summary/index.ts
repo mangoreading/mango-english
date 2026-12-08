@@ -9,7 +9,8 @@ import { createClient } from 'jsr:@supabase/supabase-js@2';
 
 const MODEL = Deno.env.get('BOOK_SUMMARY_MODEL') ?? 'claude-sonnet-5-5';
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
-const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
+let U = { calls: 0, input: 0, output: 0, search: 0 }; // 이 요청에서 쓴 토큰(비용 확인용)
+const json = (b: unknown, status = 200) => new Response(JSON.stringify(b && typeof b === 'object' && !('error' in (b as object)) ? { ...(b as object), usage: U } : b), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
 
 // ───────── 1단계: 요약 뽑기 ─────────
 const SYS_SUMMARY = `You are a meticulous reading analyst for an English-learning app for Korean elementary students.
@@ -185,12 +186,14 @@ async function claude(key: string, body: Record<string, unknown>): Promise<strin
   const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, body: JSON.stringify({ model: MODEL, ...body }) });
   if (!r.ok) throw Object.assign(new Error('AI 응답 오류 ' + r.status + ' ' + (await r.text()).slice(0, 300)), { status: 502 });
   const d = await r.json();
+  U.calls++; U.input += (d.usage?.input_tokens ?? 0) + (d.usage?.cache_read_input_tokens ?? 0); U.output += d.usage?.output_tokens ?? 0; U.search += d.usage?.server_tool_use?.web_search_requests ?? 0;
   return (d.content ?? []).filter((c: { type?: string }) => c.type === 'text').map((c: { text?: string }) => c.text ?? '').join('\n').trim();
 }
 const lastJson = (s: string) => { const all = [...s.matchAll(/\{[\s\S]*\}/g)]; const m = all.length ? all[all.length - 1][0] : ''; if (!m) throw Object.assign(new Error('AI 답을 읽지 못했어요'), { status: 502 }); return JSON.parse(m); };
 const numbered = (L: string[]) => L.map((s, i) => `[${i + 1}] ${s}`).join('\n');
 
 Deno.serve(async (req) => {
+  U = { calls: 0, input: 0, output: 0, search: 0 };
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   try {
     const url = Deno.env.get('SUPABASE_URL')!;
