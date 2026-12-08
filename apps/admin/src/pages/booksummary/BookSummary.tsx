@@ -278,6 +278,7 @@ export function BookSummary() {
       const out: Record<string, unknown> = {}; const failed: string[] = [];
       res.forEach((r, k) => { if (r.status === 'fulfilled') { for (const key of jobs[k].keys) if (key in r.value) out[key] = r.value[key]; } // 이 작업이 맡은 항목만 합친다(다른 작업의 빈 항목이 덮어쓰지 않게)
          else failed.push(`${jobs[k].name}: ${(r.reason as Error).message}`); });
+      const countNotes: string[] = []; res.forEach((r) => { if (r.status === 'fulfilled') { const iss = (r.value as { issues?: unknown }).issues; if (Array.isArray(iss)) for (const x of iss) if (typeof x === 'string') countNotes.push(x); } }); // 개수 하한 미만 경고(원문 분량 부족)
       const ok = (name: string) => !failed.some((f) => f.startsWith(name + ':'));
       // ②-2 SPK Model: 시나리오를 바탕으로 학생이 읽고 따라 말할 모델 대화를 따로 만든다(자연스러운 흐름이 가장 중요)
       let modelNote = '';
@@ -319,7 +320,7 @@ export function BookSummary() {
       const { error } = await supabase.from('catalog_books').update({ ...fill, content, updated_at: new Date().toISOString() }).eq('code', b.code);
       if (error) throw new Error(error.message);
       if (jobs.length && failed.length < jobs.length) setDone((d) => new Set(d).add(b.code));
-      if (!failed.length && review) setMsg({ t: 'ok', s: '컨텐츠를 만들었어요. ' + review + modelNote, keep: true });
+      if (!failed.length && review) setMsg({ t: 'ok', s: '컨텐츠를 만들었어요. ' + review + modelNote + (countNotes.length ? ' 개수 확인: ' + countNotes.join(' / ') + '.' : ''), keep: true });
       if (failed.length) setMsg({ t: 'err', s: (failed.length < jobs.length ? '일부만 만들었어요. 실패한 항목: ' : '컨텐츠를 만들지 못했어요: ') + failed.join(' / ') + (failed.length < jobs.length ? ' — 실패한 항목만 선택해서 다시 생성해 주세요.' : '') + (review ? ' ' + review : '') + modelNote, keep: true });
     } catch (e) { setMsg({ t: 'err', s: '컨텐츠를 만들지 못했어요: ' + (e as Error).message }); } finally { setBusy(''); setGenCode(''); }
   }
