@@ -53,9 +53,9 @@ const TASK_A = `Produce these keys:
 
 GUIDE (an exciting, spoiler-free invitation to read, for the student)
 - Purpose: make a young child think "What will happen? I want to read it right now!" It should feel like a friendly teaser, not a report.
-- en: exactly 3 short paragraphs separated by a blank line, about 80-110 words in total, simple SHORT sentences at the book's level (no hard words):
+- en: exactly 3 short paragraphs separated by a blank line, about 90-120 words in total, simple SHORT sentences at the book's level (no hard words), lively and varied: do not start every sentence with the same word, and use a question or exclamation here and there:
    (1) the hook, 2-3 sentences: start with the main character (use the name) doing something fun, or with ONE short question or ONE short line taken from the first part of the story (a quote of at most 8 words is allowed here). Say who is in the story.
-   (2) the situation and the main theme, 2-3 sentences: what the character wants, and the trouble or surprise that makes the reader curious. You may say in ONE general sentence what the story is about (e.g. "This story is about what makes something a real treasure."). End the paragraph with a teaser question or a cliff-hanger feeling (e.g. "But will her treasures be good enough?").
+   (2) the journey, 4-5 short sentences: let the reader SEE the story. Tell what the character wants, then 2-3 of the main events of the beginning and middle in order, using concrete things from the book (what she finds, who she meets, what goes wrong), with rising excitement, humor or worry. Stop at the moment just before the turning point or the outcome, with a teaser question or a cliff-hanger (e.g. "Her pockets are getting fuller and fuller… what will happen?"). You may add ONE general sentence on what the story is about (e.g. "This story is about what makes something a real treasure.").
    (3) 2 sentences: one thing to notice or practice while reading, then ONE short question that makes the reader want to start.
 - Never reveal the ending, who wins, how the problem is solved or what finally happens. Every sentence must be true to the book; never invent events, feelings or lessons. Do not praise or advertise the book ("You will love it").
 - ko: a natural, faithful Korean translation of the whole English guide in friendly 해요 style, same 3 paragraphs.
