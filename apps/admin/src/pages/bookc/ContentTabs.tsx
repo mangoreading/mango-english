@@ -183,7 +183,7 @@ export function ListTab({ k, items, onChange, edit, genre = 'Fiction', level = '
   else if (k === 'ssent') body = <table className="ct-tb"><thead><tr><th /><th>No.</th><th>A : AI Tutor (질문)</th><th>B : 학생 모범 답 (따라 말하기)</th><th>한글 번역</th><th>A : AI 반응</th></tr></thead><tbody>
     {vis.map(({ it, i }, n) => <tr className="ct-row" key={i} {...drag.row(n)}><td className="ct-tg">{rowTools(n, i)}</td><td>{n + 1}</td><td>{ed(i) ? F(i, 'a', '', true) : it.a}</td><td>{ed(i) ? F(i, 'sentence', '', true) : it.sentence}</td><td>{ed(i) ? F(i, 'meaning', '', true) : it.meaning}</td><td>{ed(i) ? F(i, 'r', '', true) : it.r}</td></tr>)}</tbody></table>;
   else if (k === 'wr') body = vis.map(({ it, i }, n) => { const hints = (it.hint ?? '').split(/\n|\//).map((x) => x.trim()).filter(Boolean); return (
-    <div className="ct-row ct-card ct-wrc" key={i} {...drag.row(n)}><div className="ct-ch">{rowTools(n, i)}<b>{n + 1}</b>{(it.title || wrTitle(it.sec, genre)) && <span className="ct-wrt">{it.title || wrTitle(it.sec, genre)}</span>}</div>
+    <div className="ct-row ct-card ct-wrc" key={i} {...drag.row(n)}><div className="ct-ch">{rowTools(n, i)}<b>{n + 1}</b>{wrTitle(it.sec, genre, it.q) && <span className="ct-wrt">{wrTitle(it.sec, genre, it.q)}</span>}</div>
       {ed(i) ? <>
         {F(i, 'q', '질문(영어)  예: What did you learn from the story?')}{F(i, 'qKo', '질문(한글)  예: 이야기에서 무엇을 배웠나요?')}
         {F(i, 'st', 'Sentence Starter  예: I learned that _________')}{F(i, 'a', '답변(Full sentence)  예: I learned that about diligence', true)}{F(i, 'aKo', '답변 한글 해석  예: 나는 성실함에 대해 배웠어요')}

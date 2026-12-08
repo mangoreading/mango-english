@@ -9,9 +9,16 @@ export const WR_STARTERS: [Kind, string, Tier, string][] = [["F", "WR01", "B", "
 /** 1~2단계 Beginner, 3단계 Intermediate, 4~5단계 Advanced */
 export const tierOf = (level: string): Tier => { const n = parseInt(level, 10); return n <= 2 ? 'B' : n === 3 ? 'I' : 'A'; };
 
-// Book Report 칸 제목(W1~W5): 질문 문구가 책마다 달라도 학생이 리포트의 어느 칸인지 알 수 있게 한다
-export const WR_TITLES: Record<'F' | 'N', Record<string, [string, string]>> = {
-  F: { WR01: ['INTRODUCTION', '책 소개'], WR02: ['CHARACTER', '인물과 배경'], WR03: ['STORY', '이야기'], WR04: ['FAVORITE', '좋아하는 부분'], WR05: ['OPINION', '나의 생각'] },
-  N: { WR01: ['INTRODUCTION', '책 소개'], WR02: ['TOPIC', '주제'], WR03: ['FACTS', '핵심 사실'], WR04: ['FAVORITE', '좋아하는 사실'], WR05: ['OPINION', '나의 생각'] },
-};
-export const wrTitle = (sec: string, genre?: string): string => (WR_TITLES[genre === 'Nonfiction' ? 'N' : 'F'][sec] ?? ['', ''])[0];
+// Book Report 칸 제목(W1~W5): 질문 문구가 책마다 달라도 학생이 리포트의 어느 칸인지 알 수 있게 한다.
+// W2는 질문에 따라 CHARACTER / SETTING, W5는 LESSON / OPINION 으로 나눈다 (비문학 W2는 TOPIC)
+export function wrTitle(sec: string, genre?: string, q?: string): string {
+  const nf = genre === 'Nonfiction'; const t = String(q ?? '').toLowerCase();
+  switch (sec) {
+    case 'WR01': return 'INTRODUCTION';
+    case 'WR02': return nf ? 'TOPIC' : /\b(where|setting|place|time)\b/.test(t) ? 'SETTING' : 'CHARACTER';
+    case 'WR03': return nf ? 'FACTS' : 'STORY';
+    case 'WR04': return 'FAVORITE';
+    case 'WR05': return /\b(learn|lesson|message|moral)\b/.test(t) ? 'LESSON' : 'OPINION';
+    default: return '';
+  }
+}
