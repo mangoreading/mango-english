@@ -270,7 +270,7 @@ Deno.serve(async (req) => {
       if (Array.isArray(cin.ssent)) view.ssent = cin.ssent.map((o: any, i: number) => ({ n: i + 1, sentence: o.sentence, meaning: o.meaning }));
       const allT = L.join(' ').toLowerCase();
       if (Array.isArray(view.vocab)) for (const v of view.vocab as any[]) { const q = String(v.word ?? '').toLowerCase().split(/\s+/).map((x) => x.replace(/[^a-z]/g, '')).filter(Boolean); const st = q.map((t) => (t.length >= 6 ? t.slice(0, -2) : t.length >= 4 ? t.slice(0, -1) : t)); v.count_in_book = q.length ? (allT.match(new RegExp('\\b' + st.join('[a-z]* '), 'g')) ?? []).length : 0; }
-      ctx.effort = 'high';
+      if (!['low', 'medium', 'high'].includes(String(b.effort))) ctx.effort = 'high'; // 검수는 기본 high, 요청에서 effort를 주면 그 값을 쓴다
       const ruser = `${head}\n\nSUMMARY (source of truth):\n${JSON.stringify(b.summary ?? {})}\n\nBOOK TEXT:\n${lines}\n\nCOUNTS (the numbers that were requested): ${JSON.stringify({ vocab: C.vocab, quiz: C.quiz, wr: C.per.reduce((x, y) => x + y, 0), rounds: C.rounds, ssent: C.ssent })}\n\nWORD FREQUENCY IN THE BOOK: ${freqTop}\n\nCONTENT TO REVIEW:\n${JSON.stringify(view)}`;
       const rj = await askJson(key, { max_tokens: 12000, system: `${P('content.common')}\n\n${REVIEW}`, messages: [{ role: 'user', content: ruser }], ctx });
       const out: Record<string, any> = JSON.parse(JSON.stringify(cin)); const issues: { sec: string; n: number; problem: string; fixed: boolean }[] = [];
