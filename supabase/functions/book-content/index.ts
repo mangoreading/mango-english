@@ -5,7 +5,7 @@ import { createClient } from 'jsr:@supabase/supabase-js@2';
 const MODEL = Deno.env.get('BOOK_CONTENT_MODEL') ?? Deno.env.get('BOOK_SUMMARY_MODEL') ?? 'claude-sonnet-5-5';
 const OPENAI_MODEL = Deno.env.get('OPENAI_TEXT_MODEL') ?? 'gpt-6.2-sol';
 const OPENAI_EFFORT = Deno.env.get('OPENAI_REASONING_EFFORT') ?? 'low';
-type Ctx = { engine: 'claude' | 'openai'; usage: { calls: number; input: number; output: number; reasoning: number } }; // 요청마다 따로 쓴다(동시에 여러 요청이 와도 섞이지 않게)
+type Ctx = { engine: 'claude' | 'openai'; effort?: string; usage: { calls: number; input: number; output: number; reasoning: number } }; // 요청마다 따로 쓴다(동시에 여러 요청이 와도 섞이지 않게)
 const newCtx = (engine: 'claude' | 'openai'): Ctx => ({ engine, usage: { calls: 0, input: 0, output: 0, reasoning: 0 } });
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
@@ -134,9 +134,9 @@ async function callClaude(key: string, rawBody: Record<string, unknown>): Promis
   for (let t = 0; t < 3; t++) {
     if (t) { if (elapsed() > 60000) break; await new Promise((r) => setTimeout(r, t * 3000)); }
     let r: Response;
-    try { r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, body: JSON.stringify({ model: MODEL, ...body }) }); }
+    try { r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, body: JSON.stringify({ model: MODEL, ...body, ...(ctx.effort ? { output_config: { effort: ctx.effort } } : {}) }) }); }
     catch (e) { last = '네트워크 오류 ' + (e as Error).message; continue; }
-    if (r.ok) { const d = await r.json(); usage.calls++; usage.input += Number(d.usage?.input_tokens ?? 0) + Number(d.usage?.cache_read_input_tokens ?? 0) + Number(d.usage?.cache_creation_input_tokens ?? 0); usage.output += Number(d.usage?.output_tokens ?? 0); const out = (d.content ?? []).filter((c: { type?: string }) => c.type === 'text').map((c: { text?: string }) => c.text ?? '').join('\n').trim(); lastStop = String(d.stop_reason ?? ''); lastLen = out.length; return out; }
+    if (r.ok) { const d = await r.json(); usage.calls++; usage.input += Number(d.usage?.input_tokens ?? 0) + Number(d.usage?.cache_read_input_tokens ?? 0) + Number(d.usage?.cache_creation_input_tokens ?? 0); usage.output += Number(d.usage?.output_tokens ?? 0); usage.reasoning += Number(d.usage?.output_tokens_details?.thinking_tokens ?? 0); const out = (d.content ?? []).filter((c: { type?: string }) => c.type === 'text').map((c: { text?: string }) => c.text ?? '').join('\n').trim(); lastStop = String(d.stop_reason ?? ''); lastLen = out.length; return out; }
     last = 'AI 응답 오류 ' + r.status + ' ' + (await r.text()).slice(0, 300);
     if (!(r.status === 429 || r.status === 529 || r.status >= 500)) break;
   }
@@ -190,7 +190,7 @@ Deno.serve(async (req) => {
     const { data: prof } = await asUser.from('profiles').select('role').eq('id', u.user.id).maybeSingle();
     if (!prof || !['hq_admin', 'hq_editor'].includes(prof.role)) return json({ error: '본사 계정만 쓸 수 있어요' }, 403);
     const b = await req.json();
-    const ctx = newCtx(b.engine === 'openai' ? 'openai' : 'claude'); const engine = ctx.engine;
+    const ctx = newCtx(b.engine === 'openai' ? 'openai' : 'claude'); const engine = ctx.engine; if (['low', 'medium', 'high'].includes(String(b.effort))) ctx.effort = String(b.effort);
     const key = Deno.env.get(engine === 'openai' ? 'OPENAI_API_KEY' : 'ANTHROPIC_API_KEY');
     if (!key) return json({ error: (engine === 'openai' ? 'OPENAI_API_KEY' : 'ANTHROPIC_API_KEY') + ' 가 설정되어 있지 않아요' }, 500);
 
