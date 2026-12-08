@@ -2,8 +2,7 @@
 // 본사(hq_admin / hq_editor)만 쓸 수 있다. part 'a' = Guide·Vocab·Quiz, part 'b' = WRT Report·SPK Sentence·SPK 대화문.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 
-const MODEL = Deno.env.get('OPENAI_TEXT_MODEL') ?? 'gpt-6.2-sol';
-const EFFORT = Deno.env.get('OPENAI_REASONING_EFFORT') ?? 'low'; // 추론 정도(low / medium / high). 낮을수록 빠르고 저렴
+const MODEL = Deno.env.get('BOOK_CONTENT_MODEL') ?? Deno.env.get('BOOK_SUMMARY_MODEL') ?? 'claude-sonnet-5-5';
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
 const POS = ['NOUN', 'VERB', 'ADJECTIVE', 'ADVERB', 'PREPOSITION', 'PRONOUN', 'CONJUNCTION', 'OTHER'];
@@ -124,26 +123,16 @@ const DEFAULTS = { 'content.common': COMMON, 'content.a': TASK_A, 'content.b': T
 let lastStop = ''; let lastLen = 0; let reqStart = Date.now();
 const elapsed = () => Date.now() - reqStart; // 서버 제한(약 150초)을 넘기지 않도록 재시도 전에 경과 시간을 본다
 async function claude(key: string, body: Record<string, unknown>): Promise<string> {
-  // OpenAI Responses API 로 요청한다(함수 이름은 예전 그대로 둠). 일시적 오류(429 · 5xx)는 잠깐 쉬었다가 다시 시도한다
-  const msgs = (body.messages ?? []) as { content: string }[];
-  const req: Record<string, unknown> = { model: MODEL, instructions: body.system, input: msgs.map((m) => m.content).join('\n\n'), max_output_tokens: Number(body.max_tokens ?? 8000) + 8000, reasoning: { effort: EFFORT } };
-  if (body.tools) req.tools = body.tools;
+  // 일시적인 오류(429 · 5xx · 529 과부하)는 잠깐 쉬었다가 두 번까지 다시 시도한다
   let last = '';
   for (let t = 0; t < 3; t++) {
     if (t) { if (elapsed() > 60000) break; await new Promise((r) => setTimeout(r, t * 3000)); }
     let r: Response;
-    try { r = await fetch('https://api.openai.com/v1/responses', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'content-type': 'application/json' }, body: JSON.stringify(req) }); }
+    try { r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, body: JSON.stringify({ model: MODEL, ...body }) }); }
     catch (e) { last = '네트워크 오류 ' + (e as Error).message; continue; }
-    if (r.ok) {
-      const d = await r.json();
-      let out = String(d.output_text ?? '');
-      if (!out) for (const it of (d.output ?? []) as { type?: string; content?: { type?: string; text?: string }[] }[]) if (it.type === 'message') for (const c of it.content ?? []) if (c.type === 'output_text') out += (c.text ?? '') + '\n';
-      out = out.trim(); lastStop = String(d.incomplete_details?.reason ?? d.status ?? ''); lastLen = out.length; return out;
-    }
-    const txt = (await r.text()).slice(0, 300);
-    if (r.status === 400 && /reasoning/i.test(txt) && req.reasoning) { delete req.reasoning; t--; continue; } // 추론 설정을 받지 않는 모델이면 빼고 다시
-    last = 'AI 응답 오류 ' + r.status + ' ' + txt;
-    if (!(r.status === 429 || r.status >= 500)) break;
+    if (r.ok) { const d = await r.json(); const out = (d.content ?? []).filter((c: { type?: string }) => c.type === 'text').map((c: { text?: string }) => c.text ?? '').join('\n').trim(); lastStop = String(d.stop_reason ?? ''); lastLen = out.length; return out; }
+    last = 'AI 응답 오류 ' + r.status + ' ' + (await r.text()).slice(0, 300);
+    if (!(r.status === 429 || r.status === 529 || r.status >= 500)) break;
   }
   throw Object.assign(new Error(last), { status: 502 });
 }
@@ -169,8 +158,8 @@ Deno.serve(async (req) => {
     if (!u?.user) return json({ error: '로그인이 필요해요' }, 401);
     const { data: prof } = await asUser.from('profiles').select('role').eq('id', u.user.id).maybeSingle();
     if (!prof || !['hq_admin', 'hq_editor'].includes(prof.role)) return json({ error: '본사 계정만 쓸 수 있어요' }, 403);
-    const key = Deno.env.get('OPENAI_API_KEY');
-    if (!key) return json({ error: 'OPENAI_API_KEY 가 설정되어 있지 않아요' }, 500);
+    const key = Deno.env.get('ANTHROPIC_API_KEY');
+    if (!key) return json({ error: 'ANTHROPIC_API_KEY 가 설정되어 있지 않아요' }, 500);
 
     const b = await req.json();
     // 저장된(수정한) 프롬프트가 있으면 그것을, 없으면 기본 프롬프트를 쓴다
