@@ -263,6 +263,25 @@ export function BookSummary() {
       const out: Record<string, unknown> = {}; const failed: string[] = [];
       res.forEach((r, k) => { if (r.status === 'fulfilled') Object.assign(out, r.value); else failed.push(`${jobs[k].name}: ${(r.reason as Error).message}`); });
       const ok = (name: string) => !failed.some((f) => f.startsWith(name + ':'));
+      // ③ 검수: 만든 내용을 책 원문·요약과 다시 대조해 사실 오류·난이도·커버리지·문항 품질을 점검하고, 확실한 문제는 고친다
+      let review = '';
+      const rv: Record<string, unknown> = {};
+      if (has('guide') && ok('Guide·Vocab') && out.guide) rv.guide = out.guide;
+      if (has('vocab') && ok('Guide·Vocab') && out.vocab) rv.vocab = out.vocab;
+      if (has('quiz') && ok('Quiz') && out.quiz) rv.quiz = out.quiz;
+      if (has('wr') && ok('WRT Report') && out.wr) rv.wr = out.wr;
+      if (has('sdlg') && ok('SPK') && out.sdlg) rv.sdlg = out.sdlg;
+      if (has('ssent') && ok('SPK') && out.ssent) rv.ssent = out.ssent;
+      if (Object.keys(rv).length) {
+        setBusy(`『${b.title}』 만든 내용을 검수하는 중… (1~2분)`);
+        try {
+          const r = await withRetry({ name: '검수', keys: [], run: () => call([], { mode: 'review', content: rv }) }) as unknown as { content: Record<string, unknown>; issues: { sec: string; n: number; problem: string; fixed: boolean }[] };
+          Object.assign(out, r.content);
+          const nm: Record<string, string> = { guide: 'Guide', vocab: 'Vocab', quiz: 'Quiz', wr: 'WRT', sdlg: 'SPK 대화', ssent: 'SPK 문장', coverage: '커버리지' };
+          const fx = r.issues.filter((i) => i.fixed), rest = r.issues.filter((i) => !i.fixed);
+          review = r.issues.length ? `검수: ${r.issues.length}건 발견, ${fx.length}건 자동 수정.` + (rest.length ? ' 확인 필요: ' + rest.map((i) => `${nm[i.sec] ?? i.sec}${i.n ? ' ' + i.n + '번' : ''} ${i.problem}`).join(' / ') : '') : '검수: 문제를 찾지 못했어요.';
+        } catch (e) { review = '검수는 건너뛰었어요: ' + (e as Error).message; }
+      }
       const g = (out.guide ?? {}) as { en?: string; ko?: string };
       const lists: Record<string, unknown[]> = { ...(old.lists ?? {}) };
       if (has('vocab') && ok('Guide·Vocab')) lists.vocab = (out.vocab as unknown[]) ?? []; if (has('quiz') && ok('Quiz')) lists.quiz = (out.quiz as unknown[]) ?? [];
@@ -275,7 +294,8 @@ export function BookSummary() {
       const { error } = await supabase.from('catalog_books').update({ ...fill, content, updated_at: new Date().toISOString() }).eq('code', b.code);
       if (error) throw new Error(error.message);
       if (jobs.length && failed.length < jobs.length) setDone((d) => new Set(d).add(b.code));
-      if (failed.length) setMsg({ t: 'err', s: (failed.length < jobs.length ? '일부만 만들었어요. 실패한 항목: ' : '컨텐츠를 만들지 못했어요: ') + failed.join(' / ') + (failed.length < jobs.length ? ' — 실패한 항목만 선택해서 다시 생성해 주세요.' : '') });
+      if (!failed.length && review) setMsg({ t: 'ok', s: '컨텐츠를 만들었어요. ' + review, keep: true });
+      if (failed.length) setMsg({ t: 'err', s: (failed.length < jobs.length ? '일부만 만들었어요. 실패한 항목: ' : '컨텐츠를 만들지 못했어요: ') + failed.join(' / ') + (failed.length < jobs.length ? ' — 실패한 항목만 선택해서 다시 생성해 주세요.' : '') + (review ? ' ' + review : ''), keep: true });
     } catch (e) { setMsg({ t: 'err', s: '컨텐츠를 만들지 못했어요: ' + (e as Error).message }); } finally { setBusy(''); setGenCode(''); }
   }
   async function importFile(file?: File) {

@@ -129,6 +129,25 @@ SSENT (speaking key sentences) - exactly COUNTS.ssent items
 - Choose them ONLY from the student's ("b") sentences in SDLG, copied exactly. Pick complete, self-contained answers that make sense on their own (they name who or what they are about), meaningful, natural answers that show understanding, analysis or a personal connection; prefer the simplest and shortest good ones, not the longest. Add the natural Korean translation in "meaning". Never more than the number of rounds.`;
 
 
+const REVIEW = `## YOUR ROLE NOW: independent quality reviewer
+You do NOT create new content from scratch. You receive CONTENT already generated for this book (some of: guide, vocab, quiz, wr, sdlg, ssent) and check it against the rules above, the SUMMARY and the BOOK TEXT. You are strict about the things that hurt students and silent about taste.
+
+CHECK:
+1) FACTS: every fact, quote and Korean explanation is supported by the summary/text. Quiz: the marked correct option is supported by the text, no wrong option is also correct. SDLG: the student answer answers exactly what was asked and is true. WR: each answer is the obvious answer to its question and true.
+2) LEVEL: sentence/question/option length follows the Rule 2 table for this book; no hard words or complex grammar outside Vocab words.
+3) COVERAGE: quiz / wr / sdlg together cover the whole book in order (beginning, middle, end, key events or key facts). Report missing parts. Two items testing the same fact count as a duplicate.
+4) QUIZ QUALITY: trivia about years/numbers/counts that is not key to the story; questions answerable without reading (abstract lessons, meta questions like "why does the book end with…", generic "good ideas come after failures"); silly or impossible wrong options; vague questions; correct option clearly longer than the others; question not naming its subject.
+5) GUIDE: reveals the ending/solution; invented facts; for NONFICTION does not hint at the whole book.
+6) WR: sentences connect (nothing referred to before it is introduced), the problem-solved/ending answer says who did what and why, the Korean is faithful, proper nouns stay in English letters.
+7) VOCAB: part of speech matches the use in the book; definition correct and simple; word is decorative, too easy, abstract or appears only once while a frequent plot word is missing (see WORD FREQUENCY).
+8) KOREAN: faithful to the English, no invented relationships, no transliterated proper nouns.
+
+OUTPUT one JSON object: {"issues":[{"sec":"guide|vocab|quiz|wr|sdlg|ssent|coverage","n":1,"problem":"short Korean description","fix":null}]}
+- "n" = the 1-based item number in its list (0 for guide and coverage).
+- Give a "fix" ONLY for a clear problem that you can repair with certainty from the text. A fix is the full corrected replacement of that ONE item in the same shape as shown in CONTENT (quiz fix: {"q","correct","wrong":["","",""],"exp","quote"} - quote copied exactly from the book text, ONE continuous passage; vocab fix: {"word","pos","meaning","def","syn","ex","exKo"}; wr fix: {"q","qKo","a","aKo","st","hint":["","",""]} ; sdlg fix: {"a","b"}; guide fix: {"en","ko"}). You may also replace a duplicate or trivia quiz item with a better item that covers a missing part of the book.
+- Coverage gaps and anything you cannot fix with certainty: "fix": null.
+- Report at most 15 issues, most important first. Do NOT report style preferences or things that are already fine. If everything is fine return {"issues":[]}.`;
+
 const DEFAULTS = { 'content.common': COMMON, 'content.a': TASK_A, 'content.b': TASK_B };
 
 let lastStop = ''; let lastLen = 0; let reqStart = Date.now();
@@ -240,6 +259,48 @@ Deno.serve(async (req) => {
     const freqTop = [...freqMap.entries()].sort((a, c) => c[1] - a[1]).slice(0, 45).map(([k, n]) => `${k}:${n}`).join(', ');
     const textNorm = norm(L.join(' '));
     const inText = (s: string) => !!s && textNorm.includes(norm(s));
+    if (b.mode === 'review') {
+      const cin = (b.content ?? {}) as Record<string, any>;
+      const view: Record<string, unknown> = {};
+      if (cin.guide) view.guide = cin.guide;
+      if (Array.isArray(cin.vocab)) view.vocab = cin.vocab.map((o: any, i: number) => ({ n: i + 1, word: o.word, pos: o.pos, meaning: o.meaning, def: o.def, syn: o.syn, ex: o.ex, exKo: o.exKo, count_in_book: 0 }));
+      if (Array.isArray(cin.quiz)) view.quiz = cin.quiz.map((o: any, i: number) => ({ n: i + 1, q: o.q, correct: o[o.ans], wrong: ['a', 'b', 'c', 'd'].filter((k) => k !== o.ans).map((k) => o[k]), exp: o.exp, quote: o.quote }));
+      if (Array.isArray(cin.wr)) view.wr = cin.wr.map((o: any, i: number) => ({ n: i + 1, sec: o.sec, q: o.q, qKo: o.qKo, a: o.a, aKo: o.aKo, st: o.st, hint: String(o.hint ?? '').split(' / ') }));
+      if (Array.isArray(cin.sdlg)) view.sdlg = cin.sdlg.map((o: any, i: number) => ({ n: i + 1, a: o.a, b: o.b }));
+      if (Array.isArray(cin.ssent)) view.ssent = cin.ssent.map((o: any, i: number) => ({ n: i + 1, sentence: o.sentence, meaning: o.meaning }));
+      const allT = L.join(' ').toLowerCase();
+      if (Array.isArray(view.vocab)) for (const v of view.vocab as any[]) { const q = String(v.word ?? '').toLowerCase().split(/\s+/).map((x) => x.replace(/[^a-z]/g, '')).filter(Boolean); const st = q.map((t) => (t.length >= 6 ? t.slice(0, -2) : t.length >= 4 ? t.slice(0, -1) : t)); v.count_in_book = q.length ? (allT.match(new RegExp('\\b' + st.join('[a-z]* '), 'g')) ?? []).length : 0; }
+      ctx.effort = 'high';
+      const ruser = `${head}\n\nSUMMARY (source of truth):\n${JSON.stringify(b.summary ?? {})}\n\nBOOK TEXT:\n${lines}\n\nCOUNTS (the numbers that were requested): ${JSON.stringify({ vocab: C.vocab, quiz: C.quiz, wr: C.per.reduce((x, y) => x + y, 0), rounds: C.rounds, ssent: C.ssent })}\n\nWORD FREQUENCY IN THE BOOK: ${freqTop}\n\nCONTENT TO REVIEW:\n${JSON.stringify(view)}`;
+      const rj = await askJson(key, { max_tokens: 12000, system: `${P('content.common')}\n\n${REVIEW}`, messages: [{ role: 'user', content: ruser }], ctx });
+      const out: Record<string, any> = JSON.parse(JSON.stringify(cin)); const issues: { sec: string; n: number; problem: string; fixed: boolean }[] = [];
+      const ssB = new Set((Array.isArray(cin.ssent) ? cin.ssent : []).map((x: any) => norm(String(x.sentence ?? ''))));
+      for (const it of arr(rj.issues).slice(0, 15)) {
+        const sec = str(it.sec); const n = Number(it.n) || 0; const f = it.fix && typeof it.fix === 'object' ? (it.fix as Record<string, unknown>) : null; let fixed = false;
+        try {
+          if (f && sec === 'quiz' && Array.isArray(out.quiz) && out.quiz[n - 1]) {
+            const wrong = (Array.isArray(f.wrong) ? f.wrong : []).map(str).filter(Boolean); const cor = str(f.correct); const qt = str(f.quote);
+            if (str(f.q) && cor && wrong.length === 3 && new Set([cor, ...wrong]).size === 4 && (inText(qt) || !qt) && !clearlyLongest(cor, wrong)) {
+              const opts = [cor, ...wrong]; for (let i = 3; i > 0; i--) { const k = Math.floor(Math.random() * (i + 1)); [opts[i], opts[k]] = [opts[k], opts[i]]; }
+              out.quiz[n - 1] = { q: str(f.q), a: opts[0], b: opts[1], c: opts[2], d: opts[3], ans: ['a', 'b', 'c', 'd'][opts.indexOf(cor)], exp: str(f.exp), quote: qt }; fixed = true;
+            }
+          } else if (f && sec === 'vocab' && Array.isArray(out.vocab) && out.vocab[n - 1]) {
+            const w = str(f.word); const q = w.toLowerCase().split(/\s+/).map((x) => x.replace(/[^a-z]/g, '')).filter(Boolean);
+            const inB = q.length > 0 && q.every((t) => new RegExp('\\b' + (t.length >= 6 ? t.slice(0, -2) : t.length >= 4 ? t.slice(0, -1) : t)).test(allT));
+            if (inB && str(f.meaning) && str(f.def) && str(f.ex) && POS.includes(str(f.pos).toUpperCase())) { out.vocab[n - 1] = { word: w, pos: str(f.pos).toUpperCase(), meaning: str(f.meaning), def: str(f.def), syn: str(f.syn), ex: str(f.ex), exKo: str(f.exKo) }; fixed = true; }
+          } else if (f && sec === 'wr' && Array.isArray(out.wr) && out.wr[n - 1]) {
+            const old = out.wr[n - 1]; const hint = (Array.isArray(f.hint) ? f.hint : []).map(str).filter(Boolean).slice(0, 4);
+            if (str(f.q) && str(f.a) && str(f.st).includes('____') && hint.length >= 3) { out.wr[n - 1] = { ...old, q: str(f.q), qKo: str(f.qKo), a: str(f.a), aKo: str(f.aKo), st: str(f.st), hint: hint.join(' / ') }; fixed = true; }
+          } else if (f && sec === 'sdlg' && Array.isArray(out.sdlg) && out.sdlg[n - 1] && !ssB.has(norm(String(out.sdlg[n - 1].b ?? '')))) {
+            if (str(f.a).endsWith('?') && str(f.b)) { out.sdlg[n - 1] = { a: str(f.a), b: str(f.b) }; fixed = true; }
+          } else if (f && sec === 'guide' && out.guide) {
+            if (str(f.en) && str(f.ko)) { out.guide = { en: str(f.en), ko: str(f.ko) }; fixed = true; }
+          }
+        } catch { /* 고치지 못하면 문제만 알린다 */ }
+        issues.push({ sec, n, problem: str(it.problem).slice(0, 300), fixed });
+      }
+      return json({ content: out, issues, usage: ctx.usage, engine });
+    }
     let user = `${head}\n\nSUMMARY (source of truth):\n${JSON.stringify(b.summary ?? {})}\n\nBOOK TEXT:\n${lines}\n\nCOUNTS: ${JSON.stringify(counts)}`;
     if (part === 'a' && want('vocab')) user += `\n\nWORD FREQUENCY IN THE BOOK (word family: count; names excluded by you): ${freqTop}`;
     const must = (Array.isArray(b.must) ? b.must : []).map((x: unknown) => str(x).toLowerCase().replace(/[^a-z' -]/g, '').slice(0, 30)).filter(Boolean).slice(0, 25);
