@@ -5,7 +5,7 @@ import { createClient } from 'jsr:@supabase/supabase-js@2';
 const MODEL = Deno.env.get('BOOK_CONTENT_MODEL') ?? Deno.env.get('BOOK_SUMMARY_MODEL') ?? 'claude-sonnet-5-5';
 const OPENAI_MODEL = Deno.env.get('OPENAI_TEXT_MODEL') ?? 'gpt-6.2-sol';
 const OPENAI_EFFORT = Deno.env.get('OPENAI_REASONING_EFFORT') ?? 'low';
-type Ctx = { engine: 'claude' | 'openai'; effort?: string; prefix?: string; usage: { calls: number; input: number; output: number; reasoning: number; cacheRead: number; cacheWrite: number } }; // 요청마다 따로 쓴다(동시에 여러 요청이 와도 섞이지 않게)
+type Ctx = { engine: 'claude' | 'openai'; effort?: string; usage: { calls: number; input: number; output: number; reasoning: number; cacheRead: number; cacheWrite: number } }; // 요청마다 따로 쓴다(동시에 여러 요청이 와도 섞이지 않게)
 const newCtx = (engine: 'claude' | 'openai'): Ctx => ({ engine, usage: { calls: 0, input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 } });
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
@@ -211,14 +211,6 @@ const elapsed = () => Date.now() - reqStart; // 서버 제한(약 150초)을 넘
 async function callClaude(key: string, rawBody: Record<string, unknown>): Promise<string> {
   const { ctx, effort: effortOv, ...body } = rawBody as Record<string, unknown> & { ctx: Ctx; effort?: string };
   const usage = ctx.usage;
-  // 프롬프트 캐싱: 요청 맨 앞의 책 자료(제목·요약·원문)가 호출마다 같으므로 캐시 대상으로 묶고, 단계별 지침(system)은 그 뒤로 보낸다.
-  // 그러면 장르·Guide·Quiz·WRT·시나리오·Model·검수가 같은 앞부분을 90% 싼 값으로 다시 읽는다.
-  const m0 = (body.messages as { role: string; content: unknown }[] | undefined)?.[0];
-  if (ctx.prefix && ctx.prefix.length > 4000 && typeof body.system === 'string' && m0 && typeof m0.content === 'string' && m0.content.startsWith(ctx.prefix)) {
-    const rest = m0.content.slice(ctx.prefix.length);
-    body.messages = [{ role: 'user', content: [{ type: 'text', text: ctx.prefix, cache_control: { type: 'ephemeral' } }, { type: 'text', text: `INSTRUCTIONS FOR THIS TASK (they apply to the book material above; follow them exactly):\n${body.system}\n\n---\nREQUEST:${rest}` }] }, ...(body.messages as unknown[]).slice(1) as { role: string; content: unknown }[]];
-    body.system = 'You are a careful, rule-following assistant for a Korean elementary English reading app. The user message holds the book material first and then the full task instructions; follow those instructions exactly.';
-  }
   // 일시적인 오류(429 · 5xx · 529 과부하)는 잠깐 쉬었다가 두 번까지 다시 시도한다
   let last = '';
   for (let t = 0; t < 3; t++) {
@@ -331,7 +323,6 @@ Deno.serve(async (req) => {
     const lines = L.map((s, i) => `[${i + 1}] ${s}`).join('\n');
     // 핵심 사건(Core Events): Book Summary 단계에서 정한 이야기 뼈대. 레벨별 개수(B 4 · I 4 · A 5 이하)만 쓰고, 모자라면 중요도(rank)가 낮은 것부터 뺀다
     const sumObj = { ...((b.summary ?? {}) as Record<string, unknown>) }; const ceRaw = ((sumObj.coreEvents ?? {}) as { items?: unknown[] }).items; delete sumObj.coreEvents;
-    ctx.prefix = `${head}\n\nSUMMARY (source of truth):\n${JSON.stringify(sumObj)}\n\nBOOK TEXT:\n${lines}`; // 캐시할 공통 앞부분(아래 본문 프롬프트가 이 글로 시작해야 캐시가 적용된다)
     type CEv = { id: string; en: string; lines: [number, number]; kind: string; rank: number };
     const CE: CEv[] = (() => { const cap = tier === 'A' ? 5 : 4; const it = arr(ceRaw).map((o, i) => { const ln = (Array.isArray(o.lines) ? o.lines : []).map((v) => Math.round(Number(v))).filter((v) => v >= 1 && v <= L.length); return { id: str(o.id) || `E${i + 1}`, en: str(o.en), lines: [ln.length ? Math.min(...ln) : 0, ln.length ? Math.max(...ln) : 0] as [number, number], kind: str(o.kind), rank: Number(o.rank) > 0 ? Number(o.rank) : i + 1 }; }).filter((e) => e.en && e.lines[0] >= 1);
       const keep = new Set([...it].sort((x, y) => x.rank - y.rank).slice(0, cap).map((e) => e.id)); return it.filter((e) => keep.has(e.id)).sort((x, y) => x.lines[0] - y.lines[0]); })();
