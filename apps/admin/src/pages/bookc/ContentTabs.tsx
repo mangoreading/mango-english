@@ -146,7 +146,8 @@ export function ListTab({ k, items, onChange, edit, genre = 'Fiction', level = '
   const drag = useDrag((a, b) => onChange(move(items, vis[a].i, vis[b].i)));
   const set = (i: number, key: string, v: string) => onChange(items.map((it, j) => (j === i ? { ...it, [key]: v } : it)));
   const del = (i: number) => { setFresh(new Set()); onChange(items.filter((_, j) => j !== i)); };
-  const hasView = k === 'vocab' || k === 'quiz' || k === 'wr';
+  const hasView = k === 'vocab' || k === 'quiz' || k === 'wr' || k === 'ssent' || k === 'sdlg';
+  const compactSpk = (k === 'ssent' || k === 'sdlg') && !full && !edit && fresh.size === 0; // 간략보기: 한 줄씩 보이고 클릭하면 펼쳐진다(편집 중에는 표로)
   const toggle = (i: number) => setOpen((s) => { const n = new Set(s); if (n.has(i)) n.delete(i); else n.add(i); return n; });
   const F = (i: number, key: string, ph?: string, area?: boolean) => area ? <textarea className="ct-in" rows={2} placeholder={ph} value={items[i][key] ?? ''} onChange={(e) => set(i, key, e.target.value)} /> : <input className="ct-in" placeholder={ph} value={items[i][key] ?? ''} onChange={(e) => set(i, key, e.target.value)} />;
   const typeNo = (n: number) => { const t = vis[n].it.type === 'sub' ? 'sub' : 'main'; return vis.slice(0, n + 1).filter((x) => (x.it.type === 'sub' ? 'sub' : 'main') === t).length; };
@@ -168,6 +169,12 @@ export function ListTab({ k, items, onChange, edit, genre = 'Fiction', level = '
   ) : (
     <div className="ct-row ct-q" key={i} {...drag.row(n)}><div className="ct-qh" onClick={() => !full && toggle(i)}><Grip {...drag.handle(n)} /><b>Q{n + 1}</b><span>{it.q}</span></div>
       {(full || open.has(i)) && <div className="ct-qb">{ABCD.map((c) => it[c] ? <div key={c} className={(it.ans || 'a') === c ? 'ok' : ''}>{c}. {it[c]}</div> : null)}{it.exp && <div className="ct-s">해설: {it.exp}</div>}{it.quote && <div className="ct-s q">인용: “{it.quote}”</div>}</div>}</div>));
+  else if (k === 'ssent' && compactSpk) body = vis.map(({ it, i }, n) => (
+    <div className="ct-row ct-q" key={i} {...drag.row(n)}><div className="ct-qh" onClick={() => toggle(i)}><Grip {...drag.handle(n)} /><b>{n + 1}</b><span>{it.sentence}</span></div>
+      {open.has(i) && <div className="ct-qb">{it.meaning && <div className="ct-s">{it.meaning}</div>}</div>}</div>));
+  else if (k === 'sdlg' && compactSpk) body = vis.map(({ it, i }, n) => (
+    <div className="ct-row ct-q" key={i} {...drag.row(n)}><div className="ct-qh" onClick={() => toggle(i)}><Grip {...drag.handle(n)} /><b>{n + 1}</b><span>A: {it.a}</span></div>
+      {open.has(i) && <div className="ct-qb"><div className="ok">B: {it.b}</div></div>}</div>));
   else if (k === 'ssent') body = <table className="ct-tb"><thead><tr><th /><th>No.</th><th>Sentence (Read aloud)</th><th>한글 번역</th></tr></thead><tbody>
     {vis.map(({ it, i }, n) => <tr className="ct-row" key={i} {...drag.row(n)}><td className="ct-tg">{rowTools(n, i)}</td><td>{n + 1}</td><td>{ed(i) ? F(i, 'sentence', '', true) : it.sentence}</td><td>{ed(i) ? F(i, 'meaning', '', true) : it.meaning}</td></tr>)}</tbody></table>;
   else if (k === 'wr') body = vis.map(({ it, i }, n) => { const hints = (it.hint ?? '').split(/\n|\//).map((x) => x.trim()).filter(Boolean); return (
@@ -191,7 +198,7 @@ export function ListTab({ k, items, onChange, edit, genre = 'Fiction', level = '
       <div className="ct-body">{body}{!vis.length && <div className="ct-empty">등록된 항목이 없어요. +New 를 눌러 입력해 보세요.</div>}</div>
       {k === 'wr' && <WrBank items={items} onChange={onChange} genre={genre} level={level} />}
       <button type="button" className="ct-new" onClick={() => { setFresh((f) => new Set(f).add(items.length)); onChange([...items, blank(k)]); setTimeout(() => document.querySelector('.ct-list .ct-body')?.lastElementChild?.scrollIntoView({ block: 'nearest' }), 50); }}>+New</button>
-      <p className="hint">{k === 'quiz' && !full ? '행을 클릭하면 보기와 정답이 펼쳐집니다. ' : ''}{k === 'wr' && !full ? '항목을 클릭하면 전체 내용이 펼쳐집니다. ' : ''}☰ 아이콘을 드래그하여 순서를 변경할 수 있습니다.{edit ? ' 지금은 목록 편집 중이에요.' : ''}</p>
+      <p className="hint">{k === 'quiz' && !full ? '행을 클릭하면 보기와 정답이 펼쳐집니다. ' : ''}{compactSpk ? '행을 클릭하면 ' + (k === 'ssent' ? '한글 번역이' : '학생 답(B)이') + ' 펼쳐집니다. ' : ''}{k === 'wr' && !full ? '항목을 클릭하면 전체 내용이 펼쳐집니다. ' : ''}☰ 아이콘을 드래그하여 순서를 변경할 수 있습니다.{edit ? ' 지금은 목록 편집 중이에요.' : ''}</p>
     </div>
   );
 }
