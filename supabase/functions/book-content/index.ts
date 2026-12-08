@@ -155,7 +155,7 @@ FLOW (in this order): warm-up (what the book is / who is in it) -> plot (events 
 - "q": ONE short question the AI asks, naming its subject (no bare "it/they"), following the Rule 2 table for questions. "qKo": its Korean translation.
 - "model": the model STUDENT answer in ONE self-contained sentence or short answer (it names its subject), true to the book, following the Rule 2 table (lower half). It is what a good student says. "modelKo": Korean.
 - "react": what the AI teacher says right after the student's answer: a short, natural reaction of 2-6 words that fits THIS answer ("Great!", "Yes, that is right!", "Oh, I see.", "Me too!"), in the Rule 2 style; never a new question.
-- MODEL CONVERSATION: the turns with "inModel": true, read in order together with their "react" lines, form ONE natural, coherent conversation that a student can learn to imitate before the live discussion. It starts with the easy first turn, follows the order of the book, contains at least one Why turn and at least one opinion or personal turn, and ends with the askback turn. Neighbouring model turns must connect with no sudden jump: where the topic changes, begin the question with a short link ("Next,", "Now,", "Let's talk about ...", "Look at the ...") and, if needed, let "react" lead into the next topic. A student who repeats the model answers must sound like a real speaker in a real conversation.
+- MODEL CONVERSATION: the turns with "inModel": true, read in order together with their "react" lines, form ONE natural, coherent conversation that a student can learn to imitate before the live discussion. It starts with the easy first turn, follows the order of the book, contains at least one Why turn and at least one opinion or personal turn, and ends with the askback turn. Its plot turns are spread over the whole book: one from the beginning, one or two from the middle and one from the end (the same thirds as the plot coverage rule), so that a student who reads only the model conversation sees the skeleton of the book; choose the inModel turns for this, not only the first ones. A subject must be introduced in an earlier model turn before a later model turn names it (a character, car or clue first appears in the question of the turn where it is first needed, with its role). Neighbouring model turns must connect with no sudden jump: where the topic changes, begin the question with a short link ("Next,", "Now,", "Let's talk about ...", "Look at the ...") and, if needed, let "react" lead into the next topic. A student who repeats the model answers must sound like a real speaker in a real conversation.
 - "keys": 1-3 lower-case content words (base form) that a correct answer must contain, taken from "model". "alt": 0-3 other full answers that are also correct (for open questions).
 - "evidence": the line numbers in the BOOK TEXT that prove "model" (e.g. "L12-14"). It is only used by the system to check your facts and is not shown to anyone; for opinion, personal and askback turns give "" and keys may be empty.
 - "easier": the same question asked in simpler words, as a choice or yes/no ("Is it A or B?"), for when the student does not understand or is silent.
@@ -297,7 +297,8 @@ Deno.serve(async (req) => {
     if (L.join(' ').length > 80000) return json({ error: '책 원문이 너무 길어요(8만 자 이하)' }, 400);
     const tier = ['B', 'I', 'A'].includes(b.tier) ? b.tier : 'B';
     const genre = b.genre === 'Nonfiction' ? 'Nonfiction' : 'Fiction';
-    const head = `Title: ${str(b.title).slice(0, 200)}\nSeries: ${str(b.series).slice(0, 200)}\nLevel: ${str(b.level)}  Lexile: ${Number(b.lexile) > 0 ? Number(b.lexile) + 'L' : 'not given'}  Tier: ${tier}  Genre: ${genre}`;
+    const lastL = L[L.length - 1] ?? ''; const cutNote = /^(chapter|part|unit)\b/i.test(lastL) || (L.length >= 2 && /^(chapter|part|unit)\b/i.test(L[L.length - 2])) || !/[.!?"”’')]$/.test(lastL) ? '\nTEXT NOTE: the BOOK TEXT seems to stop before the story or book ends (its last lines are a heading or unfinished). Never call its last part "the end", "finally" or "at the end" unless the SUMMARY says that is how the book ends; cover the ending only from the SUMMARY.' : '';
+    const head = `Title: ${str(b.title).slice(0, 200)}\nSeries: ${str(b.series).slice(0, 200)}\nLevel: ${str(b.level)}  Lexile: ${Number(b.lexile) > 0 ? Number(b.lexile) + 'L' : 'not given'}  Tier: ${tier}  Genre: ${genre}${cutNote}`;
     // 레벨 구간별 생성 개수(프롬프트의 COUNTS)
     const C = { B: { vocab: 15, quiz: 10, per: [1, 1, 3, 1, 1], rounds: 10, ssent: 6 }, I: { vocab: 18, quiz: 12, per: [1, 2, 4, 2, 1], rounds: 12, ssent: 8 }, A: { vocab: 20, quiz: 14, per: [2, 3, 6, 2, 2], rounds: 14, ssent: 10 } }[tier as 'B' | 'I' | 'A'];
     const counts: Record<string, unknown> = {};
@@ -312,6 +313,19 @@ Deno.serve(async (req) => {
     const freqTop = [...freqMap.entries()].sort((a, c) => c[1] - a[1]).slice(0, 45).map(([k, n]) => `${k}:${n}`).join(', ');
     const textNorm = norm(L.join(' '));
     const inText = (s: string) => !!s && textNorm.includes(norm(s));
+
+    const lexV = Number(b.lexile) > 0 ? Number(b.lexile) : ({ B: 400, I: 650, A: 900 } as Record<string, number>)[tier];
+    const maxWords = lexV < 500 ? 6 : lexV < 800 ? 10 : lexV < 1000 ? 12 : 16;
+    const wcn = (x: string) => x.split(/\s+/).filter(Boolean).length;
+    // 자동 보정: 코드가 찾은 길이 위반 문장만 골라 한 번에 줄여 쓰게 한다 (뜻과 사실은 그대로)
+    const shorten = async (items: { id: string; text: string; ko?: string; cap: number }[]): Promise<Map<string, { text: string; ko: string }>> => {
+      const outM = new Map<string, { text: string; ko: string }>(); if (!items.length) return outM;
+      try {
+        const rj = await askJson(key, { max_tokens: 2500, system: 'You shorten English lines for Korean elementary EFL students. Return JSON only.', messages: [{ role: 'user', content: `Rewrite each line so that it has AT MOST "cap" words, keeping the same meaning, the same facts, the same names, simple words, no contractions, a complete natural sentence (a question stays a question). Also give "ko": the faithful Korean translation of the new line (simple 해요체; keep names in English letters) when the item has "ko". Never add new facts. Items: ${JSON.stringify(items)}\nReturn {"fix":[{"id":"","text":"","ko":""}]}` }], ctx });
+        for (const f of arr(rj.fix)) { const it = items.find((x) => x.id === str(f.id)); const t = str(f.text); if (it && t && wcn(t) <= it.cap && !(/\b\w+n't\b/i.test(t))) outM.set(it.id, { text: t, ko: str(f.ko) }); }
+      } catch { /* 줄이기 실패는 경고로 남긴다 */ }
+      return outM;
+    };
     if (b.mode === 'review') {
       const cin = (b.content ?? {}) as Record<string, any>;
       const view: Record<string, unknown> = {};
@@ -325,7 +339,7 @@ Deno.serve(async (req) => {
       const allT = L.join(' ').toLowerCase();
       if (Array.isArray(view.vocab)) for (const v of view.vocab as any[]) { const q = String(v.word ?? '').toLowerCase().split(/\s+/).map((x) => x.replace(/[^a-z]/g, '')).filter(Boolean); const st = q.map((t) => (t.length >= 6 ? t.slice(0, -2) : t.length >= 4 ? t.slice(0, -1) : t)); v.count_in_book = q.length ? (allT.match(new RegExp('\\b' + st.join('[a-z]* '), 'g')) ?? []).length : 0; }
       if (!['low', 'medium', 'high'].includes(String(b.effort))) ctx.effort = 'high'; // 검수는 기본 high, 요청에서 effort를 주면 그 값을 쓴다
-      const ruser = `${head}\n\nSUMMARY (source of truth):\n${JSON.stringify(b.summary ?? {})}\n\nBOOK TEXT:\n${lines}\n\nCOUNTS (the numbers that were requested): ${JSON.stringify({ vocab: C.vocab, quiz: C.quiz, wr: C.per.reduce((x, y) => x + y, 0), rounds: C.rounds, ssent: C.ssent })}\n\nWORD FREQUENCY IN THE BOOK: ${freqTop}\n\nCONTENT TO REVIEW:\n${JSON.stringify(view)}`;
+      const ruser = `${head}\n\nSUMMARY (source of truth):\n${JSON.stringify(b.summary ?? {})}\n\nBOOK TEXT:\n${lines}\n\nCOUNTS (the numbers that were requested; the scenario has about ${({ B: 9, I: 12, A: 16 } as Record<string, number>)[tier]} turns (+/-1) of which ${({ B: 6, I: 8, A: 10 } as Record<string, number>)[tier]} are inModel, and the SPK Model (ssent) has ${({ B: 6, I: 8, A: 10 } as Record<string, number>)[tier]} lines; never report a different count for them): ${JSON.stringify({ vocab: C.vocab, quiz: C.quiz, wr: C.per.reduce((x, y) => x + y, 0) })}\n\nWORD FREQUENCY IN THE BOOK: ${freqTop}\n\nCONTENT TO REVIEW:\n${JSON.stringify(view)}`;
       const rj = await askJson(key, { max_tokens: 12000, system: `${P('content.common')}\n\n${REVIEW}`, messages: [{ role: 'user', content: ruser }], ctx });
       const out: Record<string, any> = JSON.parse(JSON.stringify(cin)); const issues: { sec: string; n: number; problem: string; fixed: boolean }[] = [];
       const ssB = new Set((Array.isArray(cin.ssent) ? cin.ssent : []).map((x: any) => norm(String(x.sentence ?? ''))));
@@ -378,6 +392,9 @@ Deno.serve(async (req) => {
       const maxW = lex < 500 ? 6 : lex < 800 ? 10 : lex < 1000 ? 12 : 16; // 규칙표의 문장 길이 상한
       const wc = (x: string) => x.split(/\s+/).filter(Boolean).length; const bad: string[] = [];
       const model = arr(j.model).map((o) => ({ a: str(o.a), sentence: str(o.b), meaning: str(o.bKo), r: str(o.r) })).filter((o) => o.a && o.sentence && o.meaning);
+      { const items: { id: string; text: string; ko?: string; cap: number }[] = [];
+        model.forEach((o, i) => { const sents = o.sentence.split(/(?<=[.!?])\s+/); if (sents.some((x) => wc(x) > maxW)) items.push({ id: `s${i}`, text: o.sentence, ko: o.meaning, cap: maxW }); if (wc(o.a) > maxW + 4) items.push({ id: `a${i}`, text: o.a, cap: maxW + 4 }); });
+        const fx = await shorten(items); fx.forEach((v, id) => { const i = Number(id.slice(1)); if (id[0] === 's') { model[i].sentence = v.text; if (v.ko) model[i].meaning = v.ko; } else model[i].a = v.text; }); }
       if (model.length < want - 1 || model.length > want + 1) bad.push(`모델 대화 ${model.length}턴(권장 ${want})`);
       model.forEach((o, i) => { const sents = o.sentence.split(/(?<=[.!?])\s+/); if (sents.some((x) => wc(x) > maxW)) bad.push(`${i + 1}번 학생 답이 ${maxW}단어를 넘는 문장을 포함해요`); if (wc(o.a) > maxW + 4) bad.push(`${i + 1}번 질문이 길어요(${wc(o.a)}단어)`); if (/\b\w+n't\b|\b(he|she|it|that|there)'s\b/i.test(o.sentence)) bad.push(`${i + 1}번 학생 답에 줄임말이 있어요`); if (!o.r) bad.push(`${i + 1}번 AI 반응이 없어요`); });
       if (model.length && !/\?$/.test(model[0].a)) bad.push('첫 질문이 질문이 아니에요');
@@ -388,7 +405,7 @@ Deno.serve(async (req) => {
       const sc = (j.scenario ?? {}) as Record<string, unknown>; const nLines = L.length;
       const okEv = (e: string) => { if (!e) return true; const nums = [...e.matchAll(/\d+/g)].map((m) => +m[0]); return nums.length > 0 && nums.every((n) => n >= 1 && n <= nLines); };
       const bad: string[] = [];
-      const turns = arr(sc.turns).map((o, i) => {
+      const turnsRaw = arr(sc.turns).map((o, i) => {
         const h = (o.hint ?? {}) as Record<string, unknown>; const keys = (Array.isArray(o.keys) ? o.keys : []).map((x) => str(x).toLowerCase()).filter(Boolean).slice(0, 3);
         const words = (Array.isArray(h.words) ? h.words : []).map(str).filter(Boolean).slice(0, 4); const model = str(o.model); const ev = str(o.evidence);
         if (!okEv(ev)) bad.push(`턴 ${i + 1}: 근거 줄 번호가 원문 범위를 벗어났어요`);
@@ -398,6 +415,13 @@ Deno.serve(async (req) => {
         if (keys.length && !words.some((w) => keys.some((k) => w.toLowerCase().includes(k.slice(0, Math.max(3, k.length - 2)))))) bad.push(`턴 ${i + 1}: 힌트 단어에 정답 단어가 없어요`);
         return { n: i + 1, evidence: ev, phase: str(o.phase), type: str(o.type), skill: str(o.skill), q: str(o.q), qKo: str(o.qKo), model, modelKo: str(o.modelKo), react: str(o.react), keys, alt: (Array.isArray(o.alt) ? o.alt : []).map(str).filter(Boolean).slice(0, 3), easier: str(o.easier), follow: str(o.follow), hint: { words, frame: str(h.frame) }, open: o.open === true, inModel: o.inModel === true };
       }).filter((t) => t.q && t.model);
+      const turns = turnsRaw;
+      { const items: { id: string; text: string; ko?: string; cap: number }[] = [];
+        turns.forEach((t, i) => { if (wcn(t.model) > maxWords + 1) items.push({ id: `m${i}`, text: t.model, ko: t.modelKo, cap: maxWords + 1 }); if (wcn(t.q) > maxWords + 2) items.push({ id: `q${i}`, text: t.q, ko: t.qKo, cap: maxWords + 2 }); });
+        const fx = await shorten(items);
+        fx.forEach((v, id) => { const i = Number(id.slice(1)); const t = turns[i]; if (id[0] === 'm') { const keepKeys = t.keys.every((k: string) => v.text.toLowerCase().includes(k.slice(0, Math.max(3, k.length - 2)))); if (keepKeys) { t.model = v.text; if (v.ko) t.modelKo = v.ko; } } else { t.q = v.text; if (v.ko) t.qKo = v.ko; } });
+        turns.forEach((t, i) => { if (wcn(t.model) > maxWords + 1) bad.push(`턴 ${i + 1}: 모범 답이 ${maxWords + 1}단어를 넘어요`); if (wcn(t.q) > maxWords + 2) bad.push(`턴 ${i + 1}: 질문이 ${maxWords + 2}단어를 넘어요`); }); }
+      { const mp = turns.filter((t) => t.inModel && (t.phase === 'plot' || t.phase === 'problem')); const seen3 = [0, 0, 0]; mp.forEach((t) => { const nums = [...t.evidence.matchAll(/\d+/g)].map((m) => +m[0]); if (nums.length) seen3[Math.min(2, Math.floor(((nums[0] - 1) / Math.max(1, nLines)) * 3))]++; }); (['앞', '중간', '끝'] as const).forEach((nm, k) => { if (nLines >= 9 && !seen3[k]) bad.push(`모델 대화(inModel)가 책 ${nm}부분을 다루지 않아요`); }); }
       { const fact = turns.filter((t) => !t.open).length, why = turns.filter((t) => !t.open && t.type === 'why').length, op = turns.filter((t) => t.open && t.type !== 'askback').length; const lim = ({ B: [3, 5, 1, 2, 4], I: [5, 8, 2, 3, 5], A: [7, 10, 3, 4, 6] } as Record<string, number[]>)[tier];
         if (fact < lim[0] || fact > lim[1]) bad.push(`사실 턴 ${fact}개(권장 ${lim[0]}~${lim[1]})`); if (why > lim[2]) bad.push(`Why 턴 ${why}개(최대 ${lim[2]})`); if (op < lim[3] || op > lim[4]) bad.push(`의견·연결 턴 ${op}개(권장 ${lim[3]}~${lim[4]})`); }
       { const mt = turns.filter((t) => t.inModel); const want = counts.model_turns as number; if (mt.length < want - 1 || mt.length > want + 1) bad.push(`모델 턴 ${mt.length}개(권장 ${want})`); if (mt.length && mt[0].n !== 1) bad.push('모델 대화가 첫 턴에서 시작하지 않아요'); if (mt.length && mt[mt.length - 1].type !== 'askback') bad.push('모델 대화가 되묻기로 끝나지 않아요'); if (turns.some((t) => t.inModel && !t.react)) bad.push('모델 턴에 AI 반응(react)이 없어요'); }
