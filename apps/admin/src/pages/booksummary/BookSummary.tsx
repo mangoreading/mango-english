@@ -233,33 +233,48 @@ export function BookSummary() {
     if ((['vocab', 'quiz', 'wr', 'ssent', 'sdlg'].some((k) => has(k) && (old.lists?.[k]?.length ?? 0) > 0) || (has('guide') && (old.guide?.en || old.guide?.ko))) && !window.confirm('이미 등록된 컨텐츠가 있어요. AI가 만든 내용으로 덮어쓸까요?\n(Guide 영상과 Book음원은 그대로 둬요)')) return;
     const tier = tierOf(b.level);
     const base = { title: b.title, series: b.series, level: b.level, lexile: b.lexile, tier, genre: row?.genre === 'Nonfiction' ? 'Nonfiction' : 'Fiction', text: s.book_text, summary: stripEv(s.summary) } as Record<string, unknown>;
-    const call = async <T,>(part: 'a' | 'b'): Promise<T> => { const { data, error } = await supabase.functions.invoke('book-content', { body: { ...base, part } }); if (error) throw new Error(await fnError(error)); return data as T; };
+    const call = async <T,>(only: string[], extra: Record<string, unknown> = {}): Promise<T> => { const { data, error } = await supabase.functions.invoke('book-content', { body: { ...base, ...extra, only } }); if (error) throw new Error(await fnError(error)); return data as T; };
     setGenCode(b.code);
     let inf = (s.summary as Sum).info; // 책 정보(저자·출판사·연도)가 아직 없으면 먼저 웹에서 확인해 요약에 저장해 둔다
     if (has('info') && (!inf?.author || !inf?.publisher || !inf?.year || !inf?.pages)) {
       setBusy(`『${b.title}』 책 정보를 웹에서 확인하는 중…`);
       try { const { data } = await supabase.functions.invoke('book-summary', { body: { mode: 'info', title: b.title, series: b.series, level: b.level, lexile: b.lexile } }); if (data?.info) { const n = data.info as Info; const o = (inf ?? {}) as Partial<Info>; inf = { ...n, ...Object.fromEntries(Object.entries(o).filter(([, v]) => v)) } as Info; await supabase.from('book_summaries').update({ summary: { ...(s.summary as Sum), info: inf } }).eq('code', b.code); } } catch { /* 책 정보 없이 계속 */ }
     }
-    const needA = ['guide', 'vocab', 'quiz'].some(has), needB = ['wr', 'ssent', 'sdlg'].some(has);
+    const needAny = ['guide', 'vocab', 'quiz', 'wr', 'ssent', 'sdlg'].some(has);
     try {
-      let a: { genre: string; theme: string; guide: { en: string; ko: string }; vocab: unknown[]; quiz: unknown[] } | null = null;
-      if (needA) { setBusy(`『${b.title}』 컨텐츠를 만드는 중… Guide · Vocab · Quiz`); a = await call('a'); }
-      const genre = a ? (a.genre === 'Nonfiction' ? 'Nonfiction' : 'Fiction') : (row?.genre === 'Nonfiction' ? 'Nonfiction' : 'Fiction'); const kind = genre === 'Nonfiction' ? 'N' : 'F';
-      let c: { wr: unknown[]; ssent: unknown[]; sdlg: unknown[] } | null = null;
-      if (needB) {
-        base.genre = genre; base.bank = WR_QUESTIONS.filter((x) => x[0] === kind && x[2] === tier).map((x) => ({ sec: x[1], q: x[4], qKo: x[5], st: WR_STARTERS.find((y) => y[0] === kind && y[1] === x[1] && y[2] === tier)?.[3] ?? '' }));
-        setBusy(`『${b.title}』 컨텐츠를 만드는 중… WRT Report · SPK`); c = await call('b');
+      // ① 장르 판별(짧게) ② 나머지는 항목별로 동시에 만든다 — 한 번에 오래 걸리지 않게
+      let genre: 'Fiction' | 'Nonfiction' = row?.genre === 'Nonfiction' ? 'Nonfiction' : 'Fiction'; let theme = '';
+      if (needAny) {
+        setBusy(`『${b.title}』 장르 확인 중…`);
+        try { const g = await call<{ genre: string; theme: string }>(['genre', 'theme']); genre = g.genre === 'Nonfiction' ? 'Nonfiction' : 'Fiction'; theme = g.theme ?? ''; } catch { /* 기존 장르로 계속 */ }
       }
+      base.genre = genre; const kind = genre === 'Nonfiction' ? 'N' : 'F';
+      const bank = WR_QUESTIONS.filter((x) => x[0] === kind && x[2] === tier).map((x) => ({ sec: x[1], q: x[4], qKo: x[5], st: WR_STARTERS.find((y) => y[0] === kind && y[1] === x[1] && y[2] === tier)?.[3] ?? '' }));
+      type Job = { name: string; keys: string[]; run: () => Promise<Record<string, unknown>> };
+      const jobs: Job[] = [];
+      if (has('guide') || has('vocab')) jobs.push({ name: 'Guide·Vocab', keys: ['guide', 'vocab'], run: () => call(['guide', 'vocab']) });
+      if (has('quiz')) jobs.push({ name: 'Quiz', keys: ['quiz'], run: () => call(['quiz']) });
+      if (has('wr')) jobs.push({ name: 'WRT Report', keys: ['wr'], run: () => call(['wr'], { bank }) });
+      if (has('ssent') || has('sdlg')) jobs.push({ name: 'SPK', keys: ['sdlg', 'ssent'], run: () => call(['sdlg', 'ssent']) });
+      let finished = 0; const total = jobs.length;
+      if (total) setBusy(`『${b.title}』 컨텐츠를 만드는 중… 0/${total} 완료`);
+      const res = await Promise.allSettled(jobs.map((jb) => jb.run().finally(() => { finished++; setBusy(`『${b.title}』 컨텐츠를 만드는 중… ${finished}/${total} 완료`); })));
+      const out: Record<string, unknown> = {}; const failed: string[] = [];
+      res.forEach((r, k) => { if (r.status === 'fulfilled') Object.assign(out, r.value); else failed.push(`${jobs[k].name}: ${(r.reason as Error).message}`); });
+      const ok = (name: string) => !failed.some((f) => f.startsWith(name + ':'));
+      const g = (out.guide ?? {}) as { en?: string; ko?: string };
       const lists: Record<string, unknown[]> = { ...(old.lists ?? {}) };
-      if (a && has('vocab')) lists.vocab = a.vocab; if (a && has('quiz')) lists.quiz = a.quiz;
-      if (c && has('wr')) lists.wr = c.wr; if (c && has('ssent')) lists.ssent = c.ssent; if (c && has('sdlg')) lists.sdlg = c.sdlg;
-      const content = { ...(row?.content ?? {}), guide: a && has('guide') ? { video: old.guide?.video ?? '', en: a.guide.en, ko: a.guide.ko } : (old.guide ?? { video: '', en: '', ko: '' }), lists };
+      if (has('vocab') && ok('Guide·Vocab')) lists.vocab = (out.vocab as unknown[]) ?? []; if (has('quiz') && ok('Quiz')) lists.quiz = (out.quiz as unknown[]) ?? [];
+      if (has('wr') && ok('WRT Report')) lists.wr = (out.wr as unknown[]) ?? []; if (has('ssent') && ok('SPK')) lists.ssent = (out.ssent as unknown[]) ?? []; if (has('sdlg') && ok('SPK')) lists.sdlg = (out.sdlg as unknown[]) ?? [];
+      const content = { ...(row?.content ?? {}), guide: has('guide') && ok('Guide·Vocab') ? { video: old.guide?.video ?? '', en: g.en ?? '', ko: g.ko ?? '' } : (old.guide ?? { video: '', en: '', ko: '' }), lists };
+      const a = (has('guide') || has('vocab') || has('quiz')) ? { theme } : null;
       const fill: Record<string, unknown> = a ? { genre } : {}; const filled: string[] = [];
       const put = (col: string, label: string, v: unknown) => { if (v && !(row as Record<string, unknown> | null)?.[col]) { fill[col] = v; filled.push(label); } };
       put('theme', 'Theme', a?.theme); if (has('info')) { put('author', 'Author', inf?.author); put('publisher', 'Publisher', inf?.publisher); put('pages', 'Pages', /^\d{1,4}$/.test(inf?.pages ?? '') ? +inf!.pages! : 0); put('year', 'Year', /^\d{4}$/.test(inf?.year ?? '') ? +inf!.year : 0); }
       const { error } = await supabase.from('catalog_books').update({ ...fill, content, updated_at: new Date().toISOString() }).eq('code', b.code);
       if (error) throw new Error(error.message);
-      setDone((d) => new Set(d).add(b.code));
+      if (jobs.length && failed.length < jobs.length) setDone((d) => new Set(d).add(b.code));
+      if (failed.length) setMsg({ t: 'err', s: (failed.length < jobs.length ? '일부만 만들었어요. 실패한 항목: ' : '컨텐츠를 만들지 못했어요: ') + failed.join(' / ') + (failed.length < jobs.length ? ' — 실패한 항목만 선택해서 다시 생성해 주세요.' : '') });
     } catch (e) { setMsg({ t: 'err', s: '컨텐츠를 만들지 못했어요: ' + (e as Error).message }); } finally { setBusy(''); setGenCode(''); }
   }
   async function importFile(file?: File) {

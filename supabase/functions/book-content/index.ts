@@ -168,7 +168,11 @@ Deno.serve(async (req) => {
     if (b.mode === 'prompts') return json({ defaults: DEFAULTS, custom: cust });
     const P = (k: keyof typeof DEFAULTS) => cust[k] ?? DEFAULTS[k];
     const SYS_A = `${P('content.common')}\n\n${P('content.a')}`; const SYS_B = `${P('content.common')}\n\n${P('content.b')}`;
-    const part = b.part === 'b' ? 'b' : 'a';
+    // only: 만들 항목만 골라 요청한다(병렬 실행용). 없으면 예전처럼 part a/b 전체를 만든다
+    const ONLY_OK = ['genre', 'theme', 'guide', 'vocab', 'quiz', 'wr', 'sdlg', 'ssent'];
+    const only: string[] = Array.isArray(b.only) ? b.only.map(String).filter((k: string) => ONLY_OK.includes(k)) : [];
+    const part = only.length ? (only.some((k) => ['wr', 'sdlg', 'ssent'].includes(k)) ? 'b' : 'a') : (b.part === 'b' ? 'b' : 'a');
+    const want = (k: string) => !only.length || only.includes(k);
     const L = String(b.text ?? '').split('\n').map((x: string) => x.trim()).filter(Boolean);
     if (L.join(' ').length < 30) return json({ error: '책 원문이 없어요. 먼저 Book Summary를 만들어 주세요' }, 400);
     if (L.join(' ').length > 80000) return json({ error: '책 원문이 너무 길어요(8만 자 이하)' }, 400);
@@ -177,11 +181,14 @@ Deno.serve(async (req) => {
     const head = `Title: ${str(b.title).slice(0, 200)}\nSeries: ${str(b.series).slice(0, 200)}\nLevel: ${str(b.level)}  Lexile: ${Number(b.lexile) > 0 ? Number(b.lexile) + 'L' : 'not given'}  Tier: ${tier}  Genre: ${genre}`;
     // 레벨 구간별 생성 개수(프롬프트의 COUNTS)
     const C = { B: { vocab: 15, quiz: 10, per: [1, 1, 3, 1, 1], rounds: 10, ssent: 10 }, I: { vocab: 18, quiz: 12, per: [1, 2, 4, 2, 1], rounds: 12, ssent: 10 }, A: { vocab: 20, quiz: 14, per: [2, 3, 6, 2, 2], rounds: 14, ssent: 12 } }[tier as 'B' | 'I' | 'A'];
-    const counts = part === 'a' ? { vocab: C.vocab, quiz: C.quiz } : { wr: C.per.reduce((x, y) => x + y, 0), wr_per_section: { WR01: C.per[0], WR02: C.per[1], WR03: C.per[2], WR04: C.per[3], WR05: C.per[4] }, rounds: C.rounds, ssent: C.ssent };
+    const counts: Record<string, unknown> = {};
+    if (part === 'a') { if (want('vocab')) counts.vocab = C.vocab; if (want('quiz')) counts.quiz = C.quiz; }
+    else { if (want('wr')) { counts.wr = C.per.reduce((x, y) => x + y, 0); counts.wr_per_section = { WR01: C.per[0], WR02: C.per[1], WR03: C.per[2], WR04: C.per[3], WR05: C.per[4] }; } if (want('sdlg') || want('ssent')) { counts.rounds = C.rounds; counts.ssent = C.ssent; } }
     const lines = L.map((s, i) => `[${i + 1}] ${s}`).join('\n');
     const textNorm = norm(L.join(' '));
     const inText = (s: string) => !!s && textNorm.includes(norm(s));
     let user = `${head}\n\nSUMMARY (source of truth):\n${JSON.stringify(b.summary ?? {})}\n\nBOOK TEXT:\n${lines}\n\nCOUNTS: ${JSON.stringify(counts)}`;
+    if (only.length) { const keys = part === 'b' ? [...(only.includes('wr') ? ['report', 'wr'] : []), ...(only.includes('sdlg') || only.includes('ssent') ? ['sdlg', 'ssent'] : [])] : only; user += `\n\nPRODUCE ONLY THESE JSON KEYS and omit every other key from the output: ${keys.join(', ')}. Ignore the instructions for the keys you are not asked to produce.`; }
 
     if (part === 'a') {
       const j = await askJson(key, { max_tokens: 12000, system: SYS_A, messages: [{ role: 'user', content: user }] });
@@ -193,7 +200,7 @@ Deno.serve(async (req) => {
     }
 
     const bank = Array.isArray(b.bank) ? b.bank.slice(0, 80).map((x: Record<string, string>) => `${str(x.sec)} | ${str(x.q)} | ${str(x.qKo)} | ${str(x.st)}`).join('\n') : '';
-    user += `\n\nWRITING QUESTION BANK (sec | question | Korean | standard starter):\n${bank}`;
+    if (want('wr')) user += `\n\nWRITING QUESTION BANK (sec | question | Korean | standard starter):\n${bank}`;
     const j = await askJson(key, { max_tokens: 12000, system: SYS_B, messages: [{ role: 'user', content: user }] });
     const wr = arr(j.wr).map((o) => {
       let hint = (Array.isArray(o.hint) ? o.hint : String(o.hint ?? '').split('/')).map((x) => str(x)).filter(Boolean).slice(0, 4);
