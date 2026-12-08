@@ -384,10 +384,11 @@ Deno.serve(async (req) => {
     if (only.length) { const keys = part === 'd' ? ['model'] : part === 'c' ? ['scenario'] : part === 'b' ? [...(only.includes('wr') ? ['report', 'wr'] : []), ...(only.includes('sdlg') || only.includes('ssent') ? ['sdlg', 'ssent'] : [])] : only; user += `\n\nPRODUCE ONLY THESE JSON KEYS and omit every other key from the output: ${keys.join(', ')}. Ignore the instructions for the keys you are not asked to produce.`; }
 
     if (part === 'd') {
+      const attemptD = async (fb: string) => {
       const scn = (b.scenario ?? {}) as { turns?: Record<string, unknown>[]; opening?: string };
       const slim = arr(scn.turns).map((t, i) => ({ n: i + 1, type: t.type, q: t.q, model: t.model, react: t.react, inModel: t.inModel }));
       const duser = `${user}\n\nSCENARIO (source of the facts and of the flow):\n${JSON.stringify({ opening: scn.opening ?? '', turns: slim })}`;
-      const j = await askJson(key, { max_tokens: 6000, system: `${P('content.common')}\n\n${TASK_D}`, messages: [{ role: 'user', content: duser }], ctx });
+      const j = await askJson(key, { max_tokens: 6000, system: `${P('content.common')}\n\n${TASK_D}`, messages: [{ role: 'user', content: duser + fb }], ctx });
       const want = counts.model_turns as number; const lex = Number(b.lexile) > 0 ? Number(b.lexile) : ({ B: 400, I: 650, A: 900 } as Record<string, number>)[tier];
       const maxW = lex < 500 ? 6 : lex < 800 ? 10 : lex < 1000 ? 12 : 16; // 규칙표의 문장 길이 상한
       const wc = (x: string) => x.split(/\s+/).filter(Boolean).length; const bad: string[] = [];
@@ -398,10 +399,15 @@ Deno.serve(async (req) => {
       if (model.length < want - 1 || model.length > want + 1) bad.push(`모델 대화 ${model.length}턴(권장 ${want})`);
       model.forEach((o, i) => { const sents = o.sentence.split(/(?<=[.!?])\s+/); if (sents.some((x) => wc(x) > maxW)) bad.push(`${i + 1}번 학생 답이 ${maxW}단어를 넘는 문장을 포함해요`); if (wc(o.a) > maxW + 4) bad.push(`${i + 1}번 질문이 길어요(${wc(o.a)}단어)`); if (/\b\w+n't\b|\b(he|she|it|that|there)'s\b/i.test(o.sentence)) bad.push(`${i + 1}번 학생 답에 줄임말이 있어요`); if (!o.r) bad.push(`${i + 1}번 AI 반응이 없어요`); });
       if (model.length && !/\?$/.test(model[0].a)) bad.push('첫 질문이 질문이 아니에요');
-      return json({ model, issues: bad, usage: ctx.usage, engine });
+      return { model, bad };
+      };
+      let rd = await attemptD(''); const structD = rd.bad.filter((x) => !/AI 반응/.test(x));
+      if (structD.length) { const r2 = await attemptD(`\n\nYOUR PREVIOUS ANSWER HAD THESE PROBLEMS (fix every one, change nothing else that was fine): ${structD.join('; ')}`); if (r2.bad.length < rd.bad.length) rd = r2; }
+      return json({ model: rd.model, issues: rd.bad, usage: ctx.usage, engine });
     }
     if (part === 'c') {
-      const j = await askJson(key, { max_tokens: 12000, system: `${P('content.common')}\n\n${TASK_C}`, messages: [{ role: 'user', content: user }], ctx });
+      const attemptC = async (fb: string) => {
+      const j = await askJson(key, { max_tokens: 12000, system: `${P('content.common')}\n\n${TASK_C}`, messages: [{ role: 'user', content: user + fb }], ctx });
       const sc = (j.scenario ?? {}) as Record<string, unknown>; const nLines = L.length;
       const okEv = (e: string) => { if (!e) return true; const nums = [...e.matchAll(/\d+/g)].map((m) => +m[0]); return nums.length > 0 && nums.every((n) => n >= 1 && n <= nLines); };
       const bad: string[] = [];
@@ -417,10 +423,10 @@ Deno.serve(async (req) => {
       }).filter((t) => t.q && t.model);
       const turns = turnsRaw;
       { const items: { id: string; text: string; ko?: string; cap: number }[] = [];
-        turns.forEach((t, i) => { if (wcn(t.model) > maxWords + 1) items.push({ id: `m${i}`, text: t.model, ko: t.modelKo, cap: maxWords + 1 }); if (wcn(t.q) > maxWords + 2) items.push({ id: `q${i}`, text: t.q, ko: t.qKo, cap: maxWords + 2 }); });
+        turns.forEach((t, i) => { if (wcn(t.model) > maxWords) items.push({ id: `m${i}`, text: t.model, ko: t.modelKo, cap: maxWords }); if (wcn(t.q) > maxWords + 1) items.push({ id: `q${i}`, text: t.q, ko: t.qKo, cap: maxWords + 1 }); });
         const fx = await shorten(items);
         fx.forEach((v, id) => { const i = Number(id.slice(1)); const t = turns[i]; if (id[0] === 'm') { const keepKeys = t.keys.every((k: string) => v.text.toLowerCase().includes(k.slice(0, Math.max(3, k.length - 2)))); if (keepKeys) { t.model = v.text; if (v.ko) t.modelKo = v.ko; } } else { t.q = v.text; if (v.ko) t.qKo = v.ko; } });
-        turns.forEach((t, i) => { if (wcn(t.model) > maxWords + 1) bad.push(`턴 ${i + 1}: 모범 답이 ${maxWords + 1}단어를 넘어요`); if (wcn(t.q) > maxWords + 2) bad.push(`턴 ${i + 1}: 질문이 ${maxWords + 2}단어를 넘어요`); }); }
+        turns.forEach((t, i) => { if (wcn(t.model) > maxWords) bad.push(`턴 ${i + 1}: 모범 답이 ${maxWords}단어를 넘어요`); if (wcn(t.q) > maxWords + 1) bad.push(`턴 ${i + 1}: 질문이 ${maxWords + 1}단어를 넘어요`); }); }
       { const mp = turns.filter((t) => t.inModel && (t.phase === 'plot' || t.phase === 'problem')); const seen3 = [0, 0, 0]; mp.forEach((t) => { const nums = [...t.evidence.matchAll(/\d+/g)].map((m) => +m[0]); if (nums.length) seen3[Math.min(2, Math.floor(((nums[0] - 1) / Math.max(1, nLines)) * 3))]++; }); (['앞', '중간', '끝'] as const).forEach((nm, k) => { if (nLines >= 9 && !seen3[k]) bad.push(`모델 대화(inModel)가 책 ${nm}부분을 다루지 않아요`); }); }
       { const fact = turns.filter((t) => !t.open).length, why = turns.filter((t) => !t.open && t.type === 'why').length, op = turns.filter((t) => t.open && t.type !== 'askback').length; const lim = ({ B: [3, 5, 1, 2, 4], I: [5, 8, 2, 3, 5], A: [7, 10, 3, 4, 6] } as Record<string, number[]>)[tier];
         if (fact < lim[0] || fact > lim[1]) bad.push(`사실 턴 ${fact}개(권장 ${lim[0]}~${lim[1]})`); if (why > lim[2]) bad.push(`Why 턴 ${why}개(최대 ${lim[2]})`); if (op < lim[3] || op > lim[4]) bad.push(`의견·연결 턴 ${op}개(권장 ${lim[3]}~${lim[4]})`); }
@@ -428,7 +434,11 @@ Deno.serve(async (req) => {
       { const plot = turns.filter((t) => t.phase === 'plot' || t.phase === 'problem'); const seen = [0, 0, 0]; plot.forEach((t) => { const nums = [...t.evidence.matchAll(/\d+/g)].map((m) => +m[0]); if (nums.length) seen[Math.min(2, Math.floor(((nums[0] - 1) / Math.max(1, nLines)) * 3))]++; }); (['앞', '중간', '끝'] as const).forEach((nm, k) => { if (nLines >= 9 && !seen[k]) bad.push(`줄거리 턴이 책 ${nm}부분을 다루지 않아요`); }); }
       if (turns.length && turns[turns.length - 1].type !== 'askback') bad.push('마지막 턴이 되묻기(askback)가 아니에요');
       if (turns.some((t, i) => t.type === 'askback' && i < turns.length - 1)) bad.push('되묻기 턴이 마지막이 아니에요');
-      return json({ scenario: { opening: str(sc.opening), openingKo: str(sc.openingKo), turns, closing: str(sc.closing), closingKo: str(sc.closingKo) }, issues: bad, usage: ctx.usage, engine });
+      return { scenario: { opening: str(sc.opening), openingKo: str(sc.openingKo), turns, closing: str(sc.closing), closingKo: str(sc.closingKo) }, bad };
+      };
+      let rc = await attemptC(''); const structC = rc.bad.filter((x) => /사실 턴|Why 턴|의견·연결|모델 턴|되묻기|줄거리 턴|모델 대화\(inModel\)|인정 키워드|근거 줄/.test(x));
+      if (structC.length) { const r2 = await attemptC(`\n\nYOUR PREVIOUS ANSWER HAD THESE PROBLEMS (fix every one, keep what was fine): ${structC.join('; ')}`); if (r2.bad.length < rc.bad.length) rc = r2; }
+      return json({ scenario: rc.scenario, issues: rc.bad, usage: ctx.usage, engine });
     }
     if (part === 'a') {
       const j = await askJson(key, { max_tokens: 12000, system: SYS_A, messages: [{ role: 'user', content: user }], ctx });
