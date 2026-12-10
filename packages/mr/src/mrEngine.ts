@@ -1658,11 +1658,19 @@ export function startMr(ctx: MrCtx): () => void {
   let quizIdx = 0;
   function renderQuiz() {
     const q = quizzes[quizIdx];
-    document.getElementById('quizQ').innerHTML = '<span class="q-num">Q' + (quizIdx + 1) + '.</span> <span class="q-text">' + q.q + '</span>';
+    // 영어 질문 아래에 한글 번역 질문(qKo)이 있으면 함께 보여 준다
+    const ko = q.qKo && String(q.qKo).trim() ? '<div class="q-ko">' + q.qKo + '</div>' : '';
+    document.getElementById('quizQ').innerHTML = '<span class="q-num">Q' + (quizIdx + 1) + '.</span> <span class="q-text">' + q.q + '</span>' + ko;
     document.getElementById('quizFeedback').textContent = '';
     document.getElementById('quizFeedback').classList.remove('wrong');
     const opts = document.getElementById('quizOptions');
-    opts.innerHTML = q.options.map((o, i) =>
+    // 정답이 늘 첫 번째에 오지 않도록 보기를 매번 무작위로 섞는다(Fisher–Yates)
+    const shuffledOptions = q.options.slice();
+    for (let k = shuffledOptions.length - 1; k > 0; k--) {
+      const j = Math.floor(Math.random() * (k + 1));
+      [shuffledOptions[k], shuffledOptions[j]] = [shuffledOptions[j], shuffledOptions[k]];
+    }
+    opts.innerHTML = shuffledOptions.map((o, i) =>
       `<div class="option" onclick="answerQuiz(${i}, ${!!o.correct})">
          <span class="pic">${o.pic}</span>
          <span>${o.label}</span>

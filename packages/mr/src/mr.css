@@ -894,6 +894,10 @@
     background: linear-gradient(transparent 55%, #FFE082 55%);
     padding: 0 2px;
   }
+  .mr-root .quiz-q .q-ko {
+    margin-top: 6px;
+    font-size: 16px; font-weight: 600; color: var(--muted);
+  }
   .mr-root .quiz-options {
     display: grid;
     grid-template-columns: repeat(2, 1fr);

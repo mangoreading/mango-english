@@ -2,7 +2,7 @@ export interface RChar { name: string; emoji: string; tag: string; desc: string 
 export interface RPhonics { letter: string; hint: string; cvc?: { word: string; pic: string }[]; rhyme?: string[] }
 export interface RKey { emoji: string; word: string; spell: string; kor: string; scene: string }
 export interface RPage { img: string; text: string }
-export interface RQuiz { q: string; options: { label: string; pic: string; correct?: boolean }[] }
+export interface RQuiz { q: string; qKo?: string; options: { label: string; pic: string; correct?: boolean }[] }
 export interface RSpeak { text: string; kor: string; emoji: string }
 export interface RContent {
   warmup: { title: string; lead: string; characters: RChar[] };

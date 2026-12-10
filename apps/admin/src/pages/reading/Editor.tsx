@@ -185,6 +185,7 @@ export function BookEditor({ code, onBack }: { code: string; onBack: () => void 
             return (
               <Row key={i} i={i} n={c.quizzes.length} onMove={(d) => set({ quizzes: move(c.quizzes, i, d) })} onDel={() => set({ quizzes: c.quizzes.filter((_, z) => z !== i) })}>
                 <F label="질문 (영어)" wide><input value={q.q} onChange={(e) => sq({ q: e.target.value })} /></F>
+                <F label="질문 (한글 번역)" wide><input value={q.qKo ?? ''} placeholder="영어 질문 아래에 작게 보여요" onChange={(e) => sq({ qKo: e.target.value })} /></F>
                 <div style={{ flex: '1 1 100%' }}>
                   {q.options.map((o, k) => (
                     <div key={k} style={{ display: 'flex', gap: 8, marginBottom: 6, alignItems: 'center' }}>
