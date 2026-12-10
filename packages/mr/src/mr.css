@@ -889,13 +889,17 @@
     border-radius: 18px;
     box-shadow: var(--shadow);
   }
-  .mr-root .quiz-q .q-num { color: var(--ink); margin-right: 6px; }
+  /* Q번호 | 질문 두 칸. 한글 번역은 영어 질문이 시작하는 칸(2열)에 맞춰 들여쓴다 */
+  .mr-root .quiz-q { display: grid; grid-template-columns: auto 1fr; column-gap: 6px; align-items: baseline; }
+  .mr-root .quiz-q .q-num { color: var(--ink); }
   .mr-root .quiz-q .q-text {
     background: linear-gradient(transparent 55%, #FFE082 55%);
     padding: 0 2px;
+    justify-self: start;
   }
   .mr-root .quiz-q .q-ko {
-    margin-top: 6px;
+    grid-column: 2;
+    margin-top: 6px; padding-left: 2px;
     font-size: 16px; font-weight: 600; color: var(--muted);
   }
   .mr-root .quiz-options {
