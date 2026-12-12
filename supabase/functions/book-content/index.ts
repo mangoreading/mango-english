@@ -355,6 +355,27 @@ Deno.serve(async (req) => {
       return outM;
     };
 
+    // ---- 단어 수준 상한(AR 기준): 책 AR보다 0.5(한 단계) 아래를 목표로 하고, 기준 지문 96개에서 낸 직선 근사에 허용 폭(+1표준편차)을 더해 상한으로 쓴다 ----
+    const arIn = Number(b.ar) > 0 ? Number(b.ar) : ({ B: 1.8, I: 3.0, A: 4.5 } as Record<string, number>)[tier];
+    const arT = Math.max(0.6, arIn - 0.5);
+    const LEX = { arIn, arT, awl: +(0.259 * arT + 3.184 + 0.23).toFixed(2), l7: +Math.max(0.03, 0.036 * arT - 0.023 + 0.03).toFixed(3) };
+    const wordsOf = (t: string) => t.match(/[A-Za-z]+(?:'[a-z]+)?/g) ?? [];
+    const bookWords = new Set(wordsOf(L.join(' ')).map((w) => w.toLowerCase().replace(/'s$/, '')));
+    const nameWords = new Set<string>(); L.forEach((ln) => wordsOf(ln).forEach((x, i) => { if (i > 0 && /^[A-Z]/.test(x)) nameWords.add(x.toLowerCase().replace(/'s$/, '')); }));
+    arr((sumObj as Record<string, unknown>).characters).forEach((c) => str(c.name).split(/\s+/).forEach((nm) => nameWords.add(nm.toLowerCase().replace(/[^a-z]/g, ''))));
+    const lexStats = (texts: string[]) => { const W = texts.flatMap((t) => wordsOf(t)); const n = W.length || 1; const hard = new Map<string, number>(); W.forEach((w) => { const k = w.toLowerCase().replace(/'s$/, ''); if (k.length >= 7 && !bookWords.has(k) && !nameWords.has(k)) hard.set(k, (hard.get(k) ?? 0) + 1); }); return { n: W.length, awl: W.reduce((a, w) => a + w.length, 0) / n, l7: W.filter((w) => w.length >= 7).length / n, hard }; };
+    const lexOver = (st: ReturnType<typeof lexStats>) => st.n >= 20 && (st.awl > LEX.awl || st.l7 > LEX.l7);
+    const lexMsg = (label: string, st: ReturnType<typeof lexStats>) => `${label}: 단어가 책 수준(AR ${LEX.arIn})의 한 단계 아래 기준보다 어려워요 — 평균 단어 길이 ${st.awl.toFixed(2)}(상한 ${LEX.awl}), 7글자 이상 단어 ${(st.l7 * 100).toFixed(0)}%(상한 ${(LEX.l7 * 100).toFixed(0)}%)${st.hard.size ? ', 책에 없는 어려운 단어: ' + [...st.hard.keys()].slice(0, 8).join(', ') : ''}`;
+    // 책에 없는 어려운 단어(7글자 이상)를 더 쉬운 말로 바꿔 쓰게 한다. 뜻·사실·이름은 그대로, 바뀐 글에 어려운 단어가 줄어든 것만 받는다
+    const simplify = async (items: { id: string; text: string; ko?: string; hard: string[] }[]): Promise<Map<string, { text: string; ko: string }>> => {
+      const out = new Map<string, { text: string; ko: string }>(); if (!items.length) return out;
+      try {
+        const rj = await askJson(key, { max_tokens: 6000, effort: 'low', system: 'You simplify English lines for Korean elementary EFL students. Return JSON only.', messages: [{ role: 'user', content: `Rewrite each line so that the listed HARD words are replaced by shorter, more common words a young learner already knows. Keep exactly the same meaning, facts, names and sentence type (a question stays a question), keep about the same length, no contractions. Words, names and objects that appear in the book must stay. Also give "ko": the faithful Korean translation of the new line (simple 해요체) when the item has "ko". Items: ${JSON.stringify(items)}\nReturn {"fix":[{"id":"","text":"","ko":""}]}` }], ctx });
+        for (const f of arr(rj.fix)) { const it = items.find((x) => x.id === str(f.id)); const t = str(f.text); if (it && t && !/\b\w+n't\b/i.test(t) && lexStats([t]).hard.size < it.hard.length) out.set(it.id, { text: t, ko: str(f.ko) }); }
+      } catch { /* 쉬운 말로 바꾸지 못하면 경고로 남긴다 */ }
+      return out;
+    };
+
     // 사실 검증: 책 원문만 보고 각 문장이 참인지 따로 판정한다 (생성한 모델의 자기 평가와 분리)
     const verifyClaims = async (claims: { id: string; q: string; a: string }[], extra = ''): Promise<Map<string, string>> => {
       const out = new Map<string, string>(); if (!claims.length) return out;
@@ -416,6 +437,7 @@ Deno.serve(async (req) => {
       return json({ content: out, issues, usage: ctx.usage, engine });
     }
     let user = `${head}\n\nSUMMARY (source of truth):\n${JSON.stringify(sumObj)}\n\nBOOK TEXT:\n${lines}\n\nCOUNTS: ${JSON.stringify(counts)}`;
+    user += `\n\nWORD LEVEL TARGET (from the book's AR ${LEX.arIn}, one step easier): across everything you write for students, the average word length must be at most ${LEX.awl} letters and at most ${(LEX.l7 * 100).toFixed(0)}% of the words may have 7 or more letters. Prefer short, common words (say "big" not "enormous", "use" not "utilize"). Names, words that appear in the book and the vocabulary words being taught are allowed to be longer.`;
     if (CE.length && ((part === 'b' && want('wr')) || part === 'c' || part === 'd')) user += ceText;
     if (part === 'a' && want('vocab')) user += `\n\nWORD FREQUENCY IN THE BOOK (word family: count; names excluded by you): ${freqTop}`;
     const must = (Array.isArray(b.must) ? b.must : []).map((x: unknown) => str(x).toLowerCase().replace(/[^a-z' -]/g, '').slice(0, 30)).filter(Boolean).slice(0, 25);
@@ -435,6 +457,7 @@ Deno.serve(async (req) => {
       { const items: { id: string; text: string; ko?: string; cap: number }[] = [];
         model.forEach((o, i) => { const sents = o.sentence.split(/(?<=[.!?])\s+/); if (sents.some((x) => wc(x) > maxW)) items.push({ id: `s${i}`, text: o.sentence, ko: o.meaning, cap: maxW }); if (wc(o.a) > maxW * 2 + 2) items.push({ id: `a${i}`, text: o.a, cap: maxW * 2 + 2 }); });
         const fx = await shorten(items); fx.forEach((v, id) => { const i = Number(id.slice(1)); if (id[0] === 's') { model[i].sentence = v.text; if (v.ko) model[i].meaning = v.ko; } else model[i].a = v.text; }); }
+      { const mf = (o: { a: string; sentence: string }) => [o.a, o.sentence]; let st = lexStats(model.flatMap(mf)); if (lexOver(st)) { const items: { id: string; text: string; ko?: string; hard: string[] }[] = []; model.forEach((o, i) => { const hs = [...lexStats([o.sentence]).hard.keys()], ha = [...lexStats([o.a]).hard.keys()]; if (hs.length) items.push({ id: `s${i}`, text: o.sentence, ko: o.meaning, hard: hs }); if (ha.length) items.push({ id: `a${i}`, text: o.a, hard: ha }); }); const fx = await simplify(items); fx.forEach((v, id) => { const i = Number(id.slice(1)); if (id[0] === 's') { model[i].sentence = v.text; if (v.ko) model[i].meaning = v.ko; } else model[i].a = v.text; }); st = lexStats(model.flatMap(mf)); } if (lexOver(st)) bad.push(lexMsg('SPK Model', st)); }
       if (model.length < want - 1 || model.length > want + 1) bad.push(`모델 대화 ${model.length}턴(권장 ${want})`);
       model.forEach((o, i) => { const sents = o.sentence.split(/(?<=[.!?])\s+/); if (sents.some((x) => wc(x) > maxW)) bad.push(`${i + 1}번 학생 답이 ${maxW}단어를 넘는 문장을 포함해요`); if (wc(o.a) > maxW * 2 + 2) bad.push(`${i + 1}번 질문이 길어요(${wc(o.a)}단어)`); if (/\b\w+n't\b|\b(he|she|it|that|there)'s\b/i.test(o.sentence)) bad.push(`${i + 1}번 학생 답에 줄임말이 있어요`); if (!o.r) bad.push(`${i + 1}번 AI 반응이 없어요`); });
       if (model.length && !/\?$/.test(model[0].a)) bad.push('첫 질문이 질문이 아니에요');
@@ -494,6 +517,7 @@ Deno.serve(async (req) => {
         const fx = await shorten(items);
         fx.forEach((v, id) => { const i = Number(id.slice(1)); const t = turns[i]; if (id[0] === 'm') { const keepKeys = t.keys.every((k: string) => v.text.toLowerCase().includes(k.slice(0, Math.max(3, k.length - 2)))); if (keepKeys) { t.model = v.text; if (v.ko) t.modelKo = v.ko; } } else { t.q = v.text; if (v.ko) t.qKo = v.ko; } });
         turns.forEach((t, i) => { if (wcn(t.model) > maxWords) bad.push(`턴 ${i + 1}: 모범 답이 ${maxWords}단어를 넘어요`); if (wcn(t.q) > maxWords + 1) bad.push(`턴 ${i + 1}: 질문이 ${maxWords + 1}단어를 넘어요`); }); }
+      { const sf = (t: any) => [t.q, t.model]; let st = lexStats(turns.flatMap(sf)); if (lexOver(st)) { const items: { id: string; text: string; ko?: string; hard: string[] }[] = []; turns.forEach((t, i) => { const hq = [...lexStats([t.q]).hard.keys()], hm = [...lexStats([t.model]).hard.keys()]; if (hq.length) items.push({ id: `q${i}`, text: t.q, ko: t.qKo, hard: hq }); if (hm.length) items.push({ id: `m${i}`, text: t.model, ko: t.modelKo, hard: hm }); }); const fx = await simplify(items); fx.forEach((v, id) => { const i = Number(id.slice(1)); const t = turns[i]; if (id[0] === 'm') { const keepKeys = t.keys.every((k: string) => v.text.toLowerCase().includes(k.slice(0, Math.max(3, k.length - 2)))); if (keepKeys) { t.model = v.text; if (v.ko) t.modelKo = v.ko; } } else { t.q = v.text; if (v.ko) t.qKo = v.ko; } }); st = lexStats(turns.flatMap(sf)); } if (lexOver(st)) bad.push(lexMsg('시나리오 질문·모범 답', st)); }
       CE.forEach((e) => { const ts = turns.filter((t) => !t.open && t.ev === e.id); if (!ts.length) { bad.push(`핵심 사건 ${e.id}(${e.en.slice(0, 40)})에 대한 질문이 없어요`); return; }
         if (!ts.some((t) => { const nums = [...t.evidence.matchAll(/\d+/g)].map((m) => +m[0]); return nums.length && Math.min(...nums) <= e.lines[1] + 4 && Math.max(...nums) >= e.lines[0] - 4; })) bad.push(`핵심 사건 ${e.id}: 질문의 근거 줄이 사건 범위(L${e.lines[0]}-${e.lines[1]})와 맞지 않아요`); });
       { const mp = turns.filter((t) => t.inModel && (t.phase === 'plot' || t.phase === 'problem')); const seen3 = [0, 0, 0]; mp.forEach((t) => { const nums = [...t.evidence.matchAll(/\d+/g)].map((m) => +m[0]); if (nums.length) seen3[Math.min(2, Math.floor(((nums[0] - 1) / Math.max(1, nLines)) * 3))]++; }); (['앞', '중간', '끝'] as const).forEach((nm, k) => { if (nLines >= 9 && !seen3[k]) bad.push(`모델 대화(inModel)가 책 ${nm}부분을 다루지 않아요`); }); }
@@ -523,6 +547,9 @@ Deno.serve(async (req) => {
       const quiz = rawQ.map((o) => { const opts = [str(o.a), str(o.b), str(o.c), str(o.d)]; const ok = opts[0]; for (let i = 3; i > 0; i--) { const k = Math.floor(Math.random() * (i + 1)); [opts[i], opts[k]] = [opts[k], opts[i]]; } return { q: str(o.q), a: opts[0], b: opts[1], c: opts[2], d: opts[3], ans: ['a', 'b', 'c', 'd'][opts.indexOf(ok)], exp: str(o.exp), quote: inText(str(o.quote)) ? str(o.quote) : '', _ok: !!ok }; }).filter((o) => o.q && o.a && o.b && o.c && o.d && o._ok).map(({ _ok, ...r }) => r);
       const g = (j.guide ?? {}) as Record<string, unknown>;
       const cntIssues: string[] = []; if (want('quiz') && quiz.length < qMin) cntIssues.push(`Quiz ${quiz.length}개(이 레벨 ${qMin}~${C.quiz}개): 원문에서 의미 있는 문항이 부족했어요`); if (want('vocab') && !mustMode && vocab.length < vMin) cntIssues.push(`Vocab ${vocab.length}개(이 레벨 ${vMin}~${C.vocab}개): 원문에서 쓸 만한 단어가 부족했어요`);
+      if (want('quiz') && quiz.length) { const qf = (o: any) => [o.q, o.a, o.b, o.c, o.d]; let st = lexStats(quiz.flatMap(qf)); if (lexOver(st)) { const items: { id: string; text: string; hard: string[] }[] = []; quiz.forEach((o: any, i) => (['q', 'a', 'b', 'c', 'd'] as const).forEach((k) => { const h = [...lexStats([o[k]]).hard.keys()]; if (h.length) items.push({ id: `${i}:${k}`, text: o[k], hard: h }); })); const fx = await simplify(items); fx.forEach((v, id) => { const [i, k] = id.split(':'); (quiz as any)[Number(i)][k] = v.text; }); st = lexStats(quiz.flatMap(qf)); } if (lexOver(st)) cntIssues.push(lexMsg('Quiz', st)); }
+      if (want('guide') && str(g.en)) { const st = lexStats([str(g.en)]); if (lexOver(st)) cntIssues.push(lexMsg('Guide', st)); }
+      if (want('vocab') && vocab.length) { const st = lexStats(vocab.flatMap((o: any) => [str(o.def), str(o.ex)])); if (lexOver(st)) cntIssues.push(lexMsg('Vocab 정의·예문', st)); }
       if (want('quiz') && quiz.length) { const qb = await verifyClaims(quiz.map((o: any, i) => ({ id: `q${i + 1}`, q: o.q, a: o[o.ans] }))); qb.forEach((why, id) => cntIssues.push(`Quiz ${id.slice(1)}번: 원문에서 확인되지 않아요 (${why})`)); } // 질문의 전제와 정답이 원문에 있는지 따로 확인
       return json({ genre: str(j.genre) === 'Nonfiction' ? 'Nonfiction' : 'Fiction', theme: str(j.theme).slice(0, 40), guide: { en: str(g.en), ko: str(g.ko) }, vocab, quiz, issues: cntIssues, dropped: { quote: quiz.filter((x) => !x.quote).length, vocabNotInText: vocabOff }, usage: ctx.usage, engine });
     }
@@ -587,6 +614,7 @@ Deno.serve(async (req) => {
     const bset = new Set(sdlg.map((x) => norm(x.b))); // SPK Sentence 는 대화문 속 학생(B) 문장에서만 고른다
     const qOf = new Map(sdlg.map((x) => [norm(x.b), x.a]));
     const ssent = arr(j.ssent).map((o) => ({ a: qOf.get(norm(str(o.sentence))) ?? '', sentence: str(o.sentence), meaning: str(o.meaning) })).filter((o) => bset.has(norm(o.sentence)) && o.meaning && o.a);
+    { const st = lexStats(wr.map((o: any) => str(o.a))); if (lexOver(st)) wrIssues.push(lexMsg('WRT 답', st)); } // 사실 검증을 거친 문장이라 자동으로 고치지 않고 경고만 한다
     return json({ wr: wr.map(({ _n, _src, _op, ...r }) => r), wrIssues, ssent, sdlg, dropped: { hint: wr.filter((x) => x._n < 1).length }, usage: ctx.usage, engine });
   } catch (e) {
     const err = e as Error & { status?: number };

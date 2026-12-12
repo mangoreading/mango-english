@@ -279,12 +279,12 @@ export function BookSummary() {
     const { data: s } = await supabase.from('book_summaries').select('book_text,summary').eq('code', b.code).maybeSingle();
     if (!s?.book_text || !hasSum(s.summary as Partial<Sum>)) return setMsg({ t: 'err', s: '먼저 Book Summary(원문과 요약)를 만들어 주세요.' });
     { const ck = titleCheck(b.title, s.book_text); if (!ck.ok && !window.confirm(ck.note + '\n\n그래도 컨텐츠를 만들까요?')) return; }
-    const { data: row } = await supabase.from('catalog_books').select('content,genre,theme,author,publisher,year').eq('code', b.code).maybeSingle();
+    const { data: row } = await supabase.from('catalog_books').select('content,genre,theme,author,publisher,year,ar').eq('code', b.code).maybeSingle();
     const old = (row?.content ?? {}) as { guide?: { video?: string; en?: string; ko?: string }; lists?: Record<string, unknown[]> };
     const has = (k: string) => sel.has(k);
     if ((['vocab', 'quiz', 'wr', 'ssent', 'sdlg'].some((k) => has(k) && (old.lists?.[k]?.length ?? 0) > 0) || (has('guide') && (old.guide?.en || old.guide?.ko))) && !window.confirm('이미 등록된 컨텐츠가 있어요. AI가 만든 내용으로 덮어쓸까요?\n(Guide 영상과 Book음원은 그대로 둬요)')) return;
     const tier = tierOf(b.level);
-    const base = { title: b.title, series: b.series, level: b.level, lexile: b.lexile, tier, genre: row?.genre === 'Nonfiction' ? 'Nonfiction' : 'Fiction', text: s.book_text, summary: stripEv(s.summary) } as Record<string, unknown>;
+    const base = { title: b.title, series: b.series, level: b.level, lexile: b.lexile, ar: Number((row as { ar?: number | null } | null)?.ar) || 0, tier, genre: row?.genre === 'Nonfiction' ? 'Nonfiction' : 'Fiction', text: s.book_text, summary: stripEv(s.summary) } as Record<string, unknown>;
     const call = async <T,>(only: string[], extra: Record<string, unknown> = {}): Promise<T> => { const { data, error } = await supabase.functions.invoke('book-content', { body: { ...base, ...extra, only } }); if (error) throw new Error(await fnError(error)); return data as T; };
     setGenCode(b.code);
     let inf = (s.summary as Sum).info; // 책 정보(저자·출판사·연도)가 아직 없으면 먼저 웹에서 확인해 요약에 저장해 둔다
