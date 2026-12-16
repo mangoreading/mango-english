@@ -307,16 +307,16 @@ export function BookSummary() {
       }
       base.genre = genre; const kind = genre === 'Nonfiction' ? 'N' : 'F';
       const bank = WR_QUESTIONS.filter((x) => x[0] === kind && x[2] === tier).map((x) => ({ sec: x[1], q: x[4], qKo: x[5], st: WR_STARTERS.find((y) => y[0] === kind && y[1] === x[1] && y[2] === tier)?.[3] ?? '' }));
-      type Job = { name: string; keys: string[]; run: () => Promise<Record<string, unknown>> };
+      type Job = { name: string; keys: string[]; run: (x?: Record<string, unknown>) => Promise<Record<string, unknown>> };
       const jobs: Job[] = [];
-      if (has('guide') || has('vocab')) jobs.push({ name: 'Guide·Vocab', keys: ['guide', 'vocab'], run: () => call(['guide', 'vocab']) });
-      if (has('quiz')) jobs.push({ name: 'Quiz', keys: ['quiz'], run: () => call(['quiz']) });
-      if (has('wr')) jobs.push({ name: 'WRT Report', keys: ['wr'], run: () => call(['wr'], { bank }) });
-      if (has('scn') || has('ssent')) jobs.push({ name: 'SPK 시나리오', keys: ['scenario'], run: () => call(['scn']) });
-      if (has('sdlg')) jobs.push({ name: 'SPK', keys: ['sdlg'], run: () => call(['sdlg']) }); // SPK Model(ssent)은 시나리오의 모델 턴에서 만든다
+      if (has('guide') || has('vocab')) jobs.push({ name: 'Guide·Vocab', keys: ['guide', 'vocab'], run: (x) => call(['guide', 'vocab'], x) });
+      if (has('quiz')) jobs.push({ name: 'Quiz', keys: ['quiz'], run: (x) => call(['quiz'], x) });
+      if (has('wr')) jobs.push({ name: 'WRT Report', keys: ['wr'], run: (x) => call(['wr'], { bank, ...x }) });
+      if (has('scn') || has('ssent')) jobs.push({ name: 'SPK 시나리오', keys: ['scenario'], run: (x) => call(['scn'], x) });
+      if (has('sdlg')) jobs.push({ name: 'SPK', keys: ['sdlg'], run: (x) => call(['sdlg'], x) }); // SPK Model(ssent)은 시나리오의 모델 턴에서 만든다
       let finished = 0; const total = jobs.length;
       if (total) setBusy(`『${b.title}』 컨텐츠를 만드는 중… 0/${total} 완료`);
-      const withRetry = async (jb: Job) => { try { return await jb.run(); } catch { await new Promise((r) => setTimeout(r, 5000)); return await jb.run(); } }; // 일시적인 실패(서버 혼잡·시간 초과)는 한 번 더 자동으로 시도한다
+      const withRetry = async (jb: Job) => { try { return await jb.run(); } catch (e) { await new Promise((r) => setTimeout(r, 5000)); return await jb.run(/max_tokens/.test((e as Error).message) ? { effort: 'medium' } : undefined); } }; // 생각하느라 출력 한도를 다 써서 빈 답이 오면(max_tokens) 두 번째는 생각 강도를 한 단계 낮춘다 // 일시적인 실패(서버 혼잡·시간 초과)는 한 번 더 자동으로 시도한다
       const res = await Promise.allSettled(jobs.map((jb) => withRetry(jb).finally(() => { finished++; setBusy(`『${b.title}』 컨텐츠를 만드는 중… ${finished}/${total} 완료`); })));
       const out: Record<string, unknown> = {}; const failed: string[] = [];
       res.forEach((r, k) => { if (r.status === 'fulfilled') { for (const key of jobs[k].keys) if (key in r.value) out[key] = r.value[key]; } // 이 작업이 맡은 항목만 합친다(다른 작업의 빈 항목이 덮어쓰지 않게)
