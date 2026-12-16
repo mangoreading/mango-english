@@ -12,6 +12,8 @@ function lex(strs, bookWords, names) { // 서버(book-content lexStats)와 같�
 }
 export function evalBook(b) {
   const bd = band(b.level), B = BAND[bd], L = String(b.text).split('\n').map((x) => x.trim()).filter(Boolean), N = L.length;
+  const lexV = Number(b.lexile) > 0 ? Number(b.lexile) : 500, mw = lexV < 500 ? 6 : lexV < 800 ? 10 : lexV < 1000 ? 12 : 16; // 서버의 Lexile 표(book-content maxWords)
+  const wrCap = bd === 'b2' || bd === 'b1ab' || bd === 'b1cd' ? mw + 1 : bd === 'b3' ? mw + 4 : 99; // 사실 칸 답 길이 상한(서버 capF 와 같음)
   const bookWords = new Set(wordsOnly(L.join(' ')).map((w) => w.toLowerCase())); const names = new Set((b.summary?.characters ?? []).flatMap((c) => String(c.name ?? '').toLowerCase().split(/\s+/)));
   const ar = Number(b.ar) || 2, arT = Math.max(0.6, ar - 0.5), awlLim = +(0.259 * arT + 3.184 + 0.23).toFixed(2), l7Lim = +Math.max(0.03, 0.036 * arT - 0.023 + 0.03).toFixed(3);
   const c = b.content ?? {}, vocab = c.lists?.vocab ?? [], quiz = c.lists?.quiz ?? [], wr = c.lists?.wr ?? [], ssent = c.lists?.ssent ?? [], turns = b.scenario?.turns ?? [];
@@ -23,8 +25,8 @@ export function evalBook(b) {
   add('개수', 'SPK 시나리오 턴', turns.length, `${B.scn}`, Math.abs(turns.length - B.scn) <= 1);
   add('개수', 'SPK Model 턴', ssent.length, `${B.mdl[0]}~${B.mdl[1]}`, ssent.length >= B.mdl[0] - 1 && ssent.length <= B.mdl[1] + 1);
   // WRT
-  const fact = wr.filter((w) => !/like|why do you|learn|think|favorite|recommend/i.test(w.q)); const long = fact.filter((w) => W(w.a).length > B.wrCap);
-  add('WRT', '사실 답 길이 초과 비율', +(long.length / Math.max(1, fact.length)).toFixed(2), `단어 ${B.wrCap} 초과 ≤ 0.10`, long.length / Math.max(1, fact.length) <= 0.1, `최대 ${Math.max(0, ...wr.map((w) => W(w.a).length))}단어`);
+  const fact = wr.filter((w) => !/like|why do you|learn|think|favorite|recommend/i.test(w.q)); const long = fact.filter((w) => W(w.a).length > wrCap);
+  add('WRT', '사실 답 길이 초과 비율', +(long.length / Math.max(1, fact.length)).toFixed(2), `단어 ${wrCap} 초과 ≤ 0.10`, long.length / Math.max(1, fact.length) <= 0.1, `최대 ${Math.max(0, ...wr.map((w) => W(w.a).length))}단어`);
   let dup = 0; for (let i = 0; i < wr.length; i++) for (let j = i + 1; j < wr.length; j++) if (jac(wr[i].a, wr[j].a) >= 0.7) dup++;
   add('WRT', '비슷한 답 쌍', dup, '0', dup === 0);
   const stOk = wr.filter((w) => { const p = norm(String(w.st ?? '').split('_')[0]); return !p || norm(w.a).startsWith(p); }).length;
@@ -47,7 +49,7 @@ export function evalBook(b) {
   add('SPK', '사실 턴 수', fct, `${B.fact[0]}~${B.fact[1]}`, fct >= B.fact[0] && fct <= B.fact[1]); add('SPK', 'Why 턴 수', why, `≤ ${B.why}`, why <= B.why); add('SPK', '의견·연결 턴 수', open, `${B.open[0]}~${B.open[1]}`, open >= B.open[0] && open <= B.open[1]);
   const mt = turns.filter((t) => t.inModel), rec = mt.filter((t) => !['why', 'opinion', 'personal', 'askback'].includes(t.type)).length;
   add('SPK', '모델 턴 중 사실 회상 비율', +(rec / Math.max(1, mt.length)).toFixed(2), '≤ 0.70', rec / Math.max(1, mt.length) <= 0.7);
-  const long6 = mt.filter((t) => W(t.model).length > 6).length; add('SPK', '모범 답 6단어 초과 비율', +(long6 / Math.max(1, mt.length)).toFixed(2), '≤ 0.20', long6 / Math.max(1, mt.length) <= 0.2);
+  const long6 = mt.filter((t) => W(t.model).length > mw).length; add('SPK', `모범 답 ${mw}단어 초과 비율`, +(long6 / Math.max(1, mt.length)).toFixed(2), '≤ 0.20', long6 / Math.max(1, mt.length) <= 0.2);
   const reacts = [...turns.map((t) => t.react), ...ssent.map((s) => s.r)].filter(Boolean).map(norm); const cnt = {}; reacts.forEach((r) => (cnt[r] = (cnt[r] || 0) + 1)); const mx = Math.max(0, ...Object.values(cnt));
   add('SPK', '같은 반응 문구 최대 반복', mx, '≤ 2', mx <= 2, reacts.filter((r) => /oh,? i see/.test(r)).length ? `"Oh, I see" ${reacts.filter((r) => /oh,? i see/.test(r)).length}회` : '');
   add('SPK', '마지막 턴이 되묻기', turns.length ? turns[turns.length - 1].type === 'askback' : false, '예', turns.length ? turns[turns.length - 1].type === 'askback' : false);

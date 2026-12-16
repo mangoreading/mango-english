@@ -355,6 +355,14 @@ Deno.serve(async (req) => {
       return outM;
     };
 
+    // 짧은 반응 문구("Oh, I see." 등)가 반복되거나 답과 상관없이 쓰이면 돌려 쓸 수 있는 말로 바꾼다(3단어 이하의 일반 반응만 대상, 구체적인 반응은 그대로 둔다)
+    const REACT_ALT = ['Good job!', 'That is right!', 'Yes, nice!', 'Great answer!', 'Right!', 'Well done!', 'Yes!', 'Good!'];
+    const varyReacts = <T,>(items: T[], get: (x: T) => string, set: (x: T, v: string) => void) => {
+      const cnt = new Map<string, number>(); let k = 0; const key = (v: string) => v.toLowerCase().replace(/[^a-z ]/g, '').trim();
+      for (const it of items) { const v = get(it); if (!v) continue; const kk = key(v); const generic = v.split(/\s+/).filter(Boolean).length <= 3; const c = cnt.get(kk) ?? 0;
+        if (generic && (/^oh,? i see/.test(kk) || c >= 2)) { let t = ''; for (let n = 0; n < REACT_ALT.length; n++) { const cand = REACT_ALT[(k + n) % REACT_ALT.length]; if ((cnt.get(key(cand)) ?? 0) < 2) { t = cand; k = (k + n + 1) % REACT_ALT.length; break; } } if (t) { set(it, t); cnt.set(key(t), (cnt.get(key(t)) ?? 0) + 1); continue; } }
+        cnt.set(kk, c + 1); }
+    };
     // ---- 단어 수준 상한(AR 기준): 책 AR보다 0.5(한 단계) 아래를 목표로 하고, 기준 지문 96개에서 낸 직선 근사에 허용 폭(+1표준편차)을 더해 상한으로 쓴다 ----
     const arIn = Number(b.ar) > 0 ? Number(b.ar) : ({ B: 1.8, I: 3.0, A: 4.5 } as Record<string, number>)[tier];
     const arT = Math.max(0.6, arIn - 0.5);
@@ -471,6 +479,7 @@ Deno.serve(async (req) => {
         const [un, miss] = await Promise.all([verifyClaims(cl), judgeEvents(conv)]);
         un.forEach((why, id) => { if (id[0] === 'm') bad.push(`${Number(id.slice(1)) + 1}번 학생 답이 원문에서 확인되지 않아요 (${why})`); else bad.push(`${Number(id.slice(1).split('_')[0]) + 1}번 AI 도입 문장이 원문에서 확인되지 않아요 (${why})`); });
         miss.forEach((id) => { const e = CE.find((x) => x.id === id); if (e) bad.push(`핵심 사건 ${e.id}(${e.en.slice(0, 40)})이 모델 대화에 없어요`); }); }
+      varyReacts(model as { r: string }[], (o) => o.r, (o, v) => { o.r = v; });
       return { model, bad };
       };
       let rd = await attemptD(''); const structD = rd.bad.filter((x) => !/AI 반응/.test(x));
@@ -530,6 +539,7 @@ Deno.serve(async (req) => {
       { const plot = turns.filter((t) => t.phase === 'plot' || t.phase === 'problem'); const seen = [0, 0, 0]; plot.forEach((t) => { const nums = [...t.evidence.matchAll(/\d+/g)].map((m) => +m[0]); if (nums.length) seen[Math.min(2, Math.floor(((nums[0] - 1) / Math.max(1, nLines)) * 3))]++; }); (['앞', '중간', '끝'] as const).forEach((nm, k) => { if (nLines >= 9 && !seen[k]) bad.push(`줄거리 턴이 책 ${nm}부분을 다루지 않아요`); }); }
       if (turns.length && turns[turns.length - 1].type !== 'askback') bad.push('마지막 턴이 되묻기(askback)가 아니에요');
       if (turns.some((t, i) => t.type === 'askback' && i < turns.length - 1)) bad.push('되묻기 턴이 마지막이 아니에요');
+      varyReacts(turns as { react: string }[], (t) => t.react, (t, v) => { t.react = v; });
       return { scenario: { opening: str(sc.opening), openingKo: str(sc.openingKo), turns, closing: str(sc.closing), closingKo: str(sc.closingKo) }, bad };
       };
       let rc = await attemptC(''); const structC = rc.bad.filter((x) => /사실 턴|Why 턴|의견·연결|모델 턴|되묻기|줄거리 턴|모델 대화\(inModel\)|인정 키워드|근거 줄|원문에서 확인|핵심 사건/.test(x));
@@ -565,7 +575,7 @@ Deno.serve(async (req) => {
       // 오답 보기 점검: 정답과 뜻이 겹치거나 질문에 답이 되지 않는 보기는 한 번만 다시 쓴다
       if (want('quiz') && quiz.length) {
         try {
-          const dj = await askJson(key, { max_tokens: 5000, effort: 'low', system: 'You polish multiple-choice distractors for Korean elementary EFL students. You only use the BOOK TEXT given. Return JSON only.', messages: [{ role: 'user', content: `BOOK TEXT:\n${lines}\n\nFor each question find WRONG options (not the correct one) that are bad: (a) mean nearly the same as the correct option or could also be correct, (b) are not a possible answer to the question, or (c) differ in grammatical form or length from the others. For each bad option give a better replacement that is clearly wrong, believable, appears in or fits the book, uses simple words, and has the same grammatical form and similar length as the correct option. Do not touch good options. Questions: ${JSON.stringify(quiz.map((o: any, i) => ({ i, q: o.q, a: o.a, b: o.b, c: o.c, d: o.d, correct: o.ans })))}\nReturn {"fix":[{"i":0,"opt":"a|b|c|d","text":""}]}` }], ctx });
+          const dj = await askJson(key, { max_tokens: 7000, effort: 'low', system: 'You polish multiple-choice distractors for Korean elementary EFL students. You only use the BOOK TEXT given. Return JSON only.', messages: [{ role: 'user', content: `BOOK TEXT:\n${lines}\n\nFor each question find WRONG options (not the correct one) that are bad: (a) mean nearly the same as the correct option or could also be correct, (b) are not a possible answer to the question, or (c) differ in grammatical form or length from the others. For each bad option give a better replacement that is clearly wrong, believable, appears in or fits the book, uses simple words, and has the same grammatical form and similar length as the correct option. Do not touch good options. If "correctIsLongest" is true, the correct option gives the answer away by its length: rewrite the wrong options (not the correct one) so each has about the same number of words as the correct option (within one word), keeping them clearly wrong and believable. Questions: ${JSON.stringify(quiz.map((o: any, i) => ({ i, q: o.q, a: o.a, b: o.b, c: o.c, d: o.d, correct: o.ans, correctIsLongest: (() => { const ls = ['a', 'b', 'c', 'd'].map((x) => String(o[x]).length); const m = Math.max(...ls); return String(o[o.ans]).length === m && ls.filter((x) => x === m).length === 1; })() })))}\nReturn {"fix":[{"i":0,"opt":"a|b|c|d","text":""}]}` }], ctx });
           for (const f of arr(dj.fix)) { const t: any = quiz[Number(f.i)]; const k = str(f.opt); const tx = str(f.text); if (t && ['a', 'b', 'c', 'd'].includes(k) && k !== t.ans && tx && tx.split(/\s+/).length <= 8 && !['a', 'b', 'c', 'd'].some((x) => t[x].toLowerCase() === tx.toLowerCase())) t[k] = tx; }
         } catch { /* 점검 실패는 건너뛴다 */ }
       }
@@ -577,6 +587,8 @@ Deno.serve(async (req) => {
     const j = await askJson(key, { max_tokens: 16000, system: SYS_B, messages: [{ role: 'user', content: user }], ctx });
     const wrIssues: string[] = [];
     const capR = tier === 'B' ? 10 : tier === 'I' ? 14 : 18;
+    const capF = tier === 'B' ? maxWords + 1 : tier === 'I' ? maxWords + 4 : 99; // 사실 칸 답 길이: B 는 Lexile 표(4~7단어 안팎), I 는 한 칸 1~2문장 안
+    const wcw = (x: string) => x.split(/\s+/).filter(Boolean).length;
     const preOf = (st: string) => st.split('____')[0].trim().toLowerCase().replace(/\s+/g, ' ');
     const startsOk = (st: string, a: string) => { const pre = preOf(st); return !pre || a.toLowerCase().replace(/\s+/g, ' ').startsWith(pre); };
     const wr = arr(j.wr).map((o, i) => {
@@ -587,6 +599,7 @@ Deno.serve(async (req) => {
       const src = (Array.isArray(o.src) ? o.src : []).map((v) => Number(v)).filter((v) => Number.isInteger(v) && v >= 1 && v <= L.length).slice(0, 4);
       if (!startsOk(st, a)) wrIssues.push(`${i + 1}번 답이 Starter로 시작하지 않아요.`);
       if (opinion && a.split(/\s+/).filter(Boolean).length > capR) wrIssues.push(`${i + 1}번 의견 답이 ${capR}단어보다 길어요.`);
+      if (!opinion && a.split(/\s+/).filter(Boolean).length > capF) wrIssues.push(`${i + 1}번 사실 답이 ${capF}단어보다 길어요.`);
       if (opinion && nb > 1 && hint2.length < 2) wrIssues.push(`${i + 1}번 두 번째 빈칸 Hint가 ${hint2.length}개예요.`);
       if (!opinion && !src.length) wrIssues.push(`${i + 1}번 근거 줄(src)이 없어요.`);
       if (!hint.length) wrIssues.push(`${i + 1}번 Hint가 없어요.`);
@@ -597,13 +610,13 @@ Deno.serve(async (req) => {
     if (want('wr') && CE.length) CE.forEach((e) => { if (!wr.some((w) => w._src.some((n) => n >= e.lines[0] - 3 && n <= e.lines[1] + 3))) wrIssues.push(`핵심 사건 ${e.id}(${e.en.slice(0, 40)})를 근거로 하는 문항이 없어요.`); });
     // 자동 보정: 의견 답이 길거나, 답이 Starter로 시작하지 않으면 해당 문항만 다시 쓰게 한다
     if (want('wr')) {
-      const bad = wr.map((w, idx) => ({ w, idx })).filter(({ w }) => !startsOk(w.st, w.a) || (w._op && w.a.split(/\s+/).filter(Boolean).length > capR));
+      const bad = wr.map((w, idx) => ({ w, idx })).filter(({ w }) => !startsOk(w.st, w.a) || (w._op && wcw(w.a) > capR) || (!w._op && wcw(w.a) > capF));
       if (bad.length) {
         try {
-          const rj = await askJson(key, { max_tokens: 5000, effort: 'low', system: 'You fix report answers for Korean elementary EFL students. Return JSON only.', messages: [{ role: 'user', content: `Rewrite each answer "a" so that it completes its starter "st" EXACTLY (it begins with the words before the first blank, fills every blank, ONE short sentence, simple words). Keep the same fact or idea about the book. For items with "op": true the answer has at most ${capR} words and a reason after "because" of 2-4 words. Also give "aKo" (Korean, 해요체). Items: ${JSON.stringify(bad.map(({ w, idx }) => ({ i: idx, op: w._op, q: w.q, st: w.st, a: w.a })))}\nReturn {"fix":[{"i":0,"a":"","aKo":""}]}` }], ctx });
+          const rj = await askJson(key, { max_tokens: 5000, effort: 'low', system: 'You fix report answers for Korean elementary EFL students. Return JSON only.', messages: [{ role: 'user', content: `Rewrite each answer "a" so that it completes its starter "st" EXACTLY (it begins with the words before the first blank, fills every blank, ONE short sentence, simple words). Keep the same fact or idea about the book. For items with "op": true the answer has at most ${capR} words and a reason after "because" of 2-4 words. For items with "op": false the answer has AT MOST ${capF} words: keep the key fact (who did what), drop extra details and side clauses, keep the order word (At first / Then / Finally) and keep it a natural, complete sentence. Also give "aKo" (Korean, 해요체). Items: ${JSON.stringify(bad.map(({ w, idx }) => ({ i: idx, op: w._op, q: w.q, st: w.st, a: w.a })))}\nReturn {"fix":[{"i":0,"a":"","aKo":""}]}` }], ctx });
           let fixed = 0;
-          arr(rj.fix).forEach((f) => { const t = wr[Number(f.i)]; const na = str(f.a); if (t && na && startsOk(t.st, na) && (!t._op || na.split(/\s+/).filter(Boolean).length <= capR)) { t.a = na; if (str(f.aKo)) t.aKo = str(f.aKo); fixed++; } });
-          for (let k = wrIssues.length - 1; k >= 0; k--) if (/답이 Starter로 시작하지|의견 답이/.test(wrIssues[k])) wrIssues.splice(k, 1);
+          arr(rj.fix).forEach((f) => { const t = wr[Number(f.i)]; const na = str(f.a); if (t && na && startsOk(t.st, na) && (t._op ? wcw(na) <= capR : wcw(na) <= capF)) { t.a = na; if (str(f.aKo)) t.aKo = str(f.aKo); fixed++; } });
+          for (let k = wrIssues.length - 1; k >= 0; k--) if (/답이 Starter로 시작하지|의견 답이|사실 답이/.test(wrIssues[k])) wrIssues.splice(k, 1);
           wrIssues.push(`자동 보정 ${fixed}/${bad.length}건 적용`);
         } catch { /* 보정 실패는 무시 */ }
       }
