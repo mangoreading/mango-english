@@ -118,7 +118,7 @@ export function AudioTab({ files, code, onChange }: { files: AFile[]; code: stri
 }
 
 /* ============================ 목록 탭 ============================ */
-const blank = (k: ListKey): Item => ({ ...(k === 'vocab' ? { word: '', pos: 'NOUN', meaning: '', def: '', syn: '', ex: '', exKo: '' } : k === 'quiz' ? { q: '', a: '', b: '', c: '', d: '', ans: 'a', exp: '', quote: '' }
+const blank = (k: ListKey): Item => ({ ...(k === 'vocab' ? { word: '', pos: 'NOUN', meaning: '', def: '', ex: '', exKo: '' } : k === 'quiz' ? { q: '', a: '', b: '', c: '', d: '', ans: 'a', exp: '', quote: '' }
   : k === 'ssent' ? { a: '', sentence: '', meaning: '', r: '' } : k === 'wr' ? { type: 'main', sec: '', q: '', qKo: '', a: '', aKo: '', st: '', hint: '' } : { a: '', b: '' }) });
 
 interface ListProps { k: ListKey; items: Item[]; onChange: (i: Item[]) => void; edit: boolean; genre?: string; level?: string }
@@ -157,10 +157,10 @@ export function ListTab({ k, items, onChange, edit, genre = 'Fiction', level = '
   if (k === 'vocab') body = vis.map(({ it, i }, n) => ed(i) ? (
     <div className="ct-row ct-card" key={i} {...drag.row(n)}><div className="ct-ch">{rowTools(n, i)}<b>{n + 1}</b></div>
       <div className="ct-g">{F(i, 'word', '단어')}<select className="ct-in" value={it.pos || 'NOUN'} onChange={(e) => set(i, 'pos', e.target.value)}>{POS.map((p) => <option key={p}>{p}</option>)}</select></div>
-      {F(i, 'meaning', '뜻(한글)')}{F(i, 'def', '영어 뜻풀이', true)}{F(i, 'syn', '비슷한 말 (쉼표로 구분)')}{F(i, 'ex', '예문', true)}{F(i, 'exKo', '예문 번역', true)}</div>
+      {F(i, 'meaning', '뜻(한글)')}{F(i, 'def', '영어 뜻풀이', true)}{F(i, 'ex', '예문', true)}{F(i, 'exKo', '예문 번역', true)}</div>
   ) : full ? (
     <div className="ct-row ct-vfull" key={i} {...drag.row(n)}><Grip {...drag.handle(n)} /><div><b className="ct-w">{it.word}</b>
-      <div>{it.pos ? `(${it.pos}) ` : ''}{it.meaning}</div>{it.def && <div className="ct-s">{it.def}</div>}{it.syn && <div className="ct-s">{it.syn}</div>}{it.ex && <div className="ct-s">{it.ex}</div>}{it.exKo && <div className="ct-s">{it.exKo}</div>}</div></div>
+      <div>{it.pos ? `(${it.pos}) ` : ''}{it.meaning}</div>{it.def && <div className="ct-s">{it.def}</div>}{it.ex && <div className="ct-s">{it.ex}</div>}{it.exKo && <div className="ct-s">{it.exKo}</div>}</div></div>
   ) : <div className="ct-row ct-line" key={i} {...drag.row(n)}><Grip {...drag.handle(n)} /><b className="ct-w">{it.word}</b><span>{it.meaning}</span></div>);
   else if (k === 'quiz') body = vis.map(({ it, i }, n) => ed(i) ? (
     <div className="ct-row ct-card" key={i} {...drag.row(n)}><div className="ct-ch">{rowTools(n, i)}<b>Q{n + 1}</b></div>{F(i, 'q', '문제', true)}

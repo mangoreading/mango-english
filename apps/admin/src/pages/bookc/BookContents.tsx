@@ -47,7 +47,7 @@ function seed(): Book[] {
       b.theme = '(예시) 주제'; b.guide = { video: '', en: '(예시) Guide text', ko: '(예시) 가이드 글' };
       b.audio = { files: [{ name: '(예시) 001', url: '', sec: 24 }, { name: '(예시) 002', url: '', sec: 30 }] };
       const n = (k: ListKey, c: number, f: (j: number) => Item) => { b.lists[k] = Array.from({ length: c }, (_, j) => f(j + 1)); };
-      n('vocab', 7 + (i % 3), (j) => ({ word: `(예시) word ${j}`, pos: 'NOUN', meaning: '(예시) 뜻', def: '', syn: '', ex: '', exKo: '' })); n('quiz', 5, (j) => ({ q: `(예시) 문제 ${j}`, a: '', b: '', c: '', d: '', ans: 'a', exp: '', quote: '' }));
+      n('vocab', 7 + (i % 3), (j) => ({ word: `(예시) word ${j}`, pos: 'NOUN', meaning: '(예시) 뜻', def: '', ex: '', exKo: '' })); n('quiz', 5, (j) => ({ q: `(예시) 문제 ${j}`, a: '', b: '', c: '', d: '', ans: 'a', exp: '', quote: '' }));
       n('wr', 5, (j) => ({ sec: '', q: `(예시) 질문 ${j}`, qKo: '', a: '', st: '', hint: '' }));
       n('ssent', 5, (j) => ({ sentence: `(예시) 문장 ${j}`, meaning: '' })); n('sdlg', 7, (j) => ({ a: `(예시) 질문 ${j}`, b: '(예시) 대답' }));
     }
