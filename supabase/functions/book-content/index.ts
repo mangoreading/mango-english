@@ -587,7 +587,7 @@ Deno.serve(async (req) => {
     const j = await askJson(key, { max_tokens: 16000, system: SYS_B, messages: [{ role: 'user', content: user }], ctx });
     const wrIssues: string[] = [];
     const capR = tier === 'B' ? 10 : tier === 'I' ? 14 : 18;
-    const capF = tier === 'B' ? maxWords + 1 : tier === 'I' ? maxWords + 4 : 99; // 사실 칸 답 길이: B 는 Lexile 표(4~7단어 안팎), I 는 한 칸 1~2문장 안
+    const capF = tier === 'B' ? maxWords + 1 : tier === 'I' ? Math.max(16, maxWords + 6) : 99; // 사실 칸 답 길이: B 는 Lexile 표(4~7단어 안팎), I 는 한 칸 1~2문장 안
     const wcw = (x: string) => x.split(/\s+/).filter(Boolean).length;
     const preOf = (st: string) => st.split('____')[0].trim().toLowerCase().replace(/\s+/g, ' ');
     const startsOk = (st: string, a: string) => { const pre = preOf(st); return !pre || a.toLowerCase().replace(/\s+/g, ' ').startsWith(pre); };

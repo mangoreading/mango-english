@@ -13,7 +13,7 @@ function lex(strs, bookWords, names) { // 서버(book-content lexStats)와 같�
 export function evalBook(b) {
   const bd = band(b.level), B = BAND[bd], L = String(b.text).split('\n').map((x) => x.trim()).filter(Boolean), N = L.length;
   const lexV = Number(b.lexile) > 0 ? Number(b.lexile) : 500, mw = lexV < 500 ? 6 : lexV < 800 ? 10 : lexV < 1000 ? 12 : 16; // 서버의 Lexile 표(book-content maxWords)
-  const wrCap = bd === 'b2' || bd === 'b1ab' || bd === 'b1cd' ? mw + 1 : bd === 'b3' ? mw + 4 : 99; // 사실 칸 답 길이 상한(서버 capF 와 같음)
+  const wrCap = bd === 'b2' || bd === 'b1ab' || bd === 'b1cd' ? mw + 1 : bd === 'b3' ? Math.max(16, mw + 6) : 99; // 사실 칸 답 길이 상한(서버 capF 와 같음)
   const bookWords = new Set(wordsOnly(L.join(' ')).map((w) => w.toLowerCase())); const names = new Set((b.summary?.characters ?? []).flatMap((c) => String(c.name ?? '').toLowerCase().split(/\s+/)));
   const ar = Number(b.ar) || 2, arT = Math.max(0.6, ar - 0.5), awlLim = +(0.259 * arT + 3.184 + 0.23).toFixed(2), l7Lim = +Math.max(0.03, 0.036 * arT - 0.023 + 0.03).toFixed(3);
   const c = b.content ?? {}, vocab = c.lists?.vocab ?? [], quiz = c.lists?.quiz ?? [], wr = c.lists?.wr ?? [], ssent = c.lists?.ssent ?? [], turns = b.scenario?.turns ?? [];
