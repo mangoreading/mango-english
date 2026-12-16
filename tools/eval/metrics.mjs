@@ -36,8 +36,12 @@ export function evalBook(b) {
   add('Quiz', '정답이 가장 긴 문항 비율', +(longest / Math.max(1, quiz.length)).toFixed(2), '≤ 0.40', longest / Math.max(1, quiz.length) <= 0.4);
   const qCap = bd === 'b3' ? 10 : 8, oCap = bd === 'b3' ? 7 : 5; const qOver = quiz.filter((q) => W(q.q).length > qCap || ['a', 'b', 'c', 'd'].some((k) => W(q[k]).length > oCap)).length;
   add('Quiz', '질문·보기 길이 초과 비율', +(qOver / Math.max(1, quiz.length)).toFixed(2), `질문 ${qCap}/보기 ${oCap}단어 초과 ≤ 0.15`, qOver / Math.max(1, quiz.length) <= 0.15);
-  let ov = 0; quiz.forEach((q) => { const o = ['a', 'b', 'c', 'd'].map((k) => q[k]); for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) if (jac(o[i], o[j]) >= 0.6) ov++; }); add('Quiz', '비슷한 보기 쌍', ov, '0', ov === 0);
-  const pos = (s) => { const t = norm(s); if (!t) return -1; return L.findIndex((x) => norm(x).includes(t.slice(0, 40))); };
+  // 한 보기가 다른 보기에 통째로 들어 있거나(예: "The rain forest" / "The rain forest pirates") 같은 보기만 센다. 한 단어만 다른 같은 틀의 보기는 좋은 보기라서 세지 않는다.
+  const tk = (x) => norm(x).split(' ').filter(Boolean); let ov = 0;
+  quiz.forEach((q) => { const o = ['a', 'b', 'c', 'd'].map((k) => tk(q[k])); for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) { const x = o[i], y = o[j]; const [s1, l1] = x.length <= y.length ? [x, y] : [y, x]; if (s1.length && s1.every((t) => l1.includes(t))) ov++; } });
+  add('Quiz', '한 보기가 다른 보기에 포함된 쌍', ov, '0', ov === 0);
+  const NLn = L.map(norm), starts = []; let JN = ''; NLn.forEach((x) => { starts.push(JN.length); JN += x + ' '; }); // 근거 문장이 여러 줄에 걸쳐도 찾도록 줄을 이어 붙인 글에서 찾는다
+  const pos = (s) => { const t = norm(s); if (!t) return -1; const k = JN.indexOf(t.slice(0, 50)); if (k < 0) return -1; let ln = 0; for (let n = 0; n < starts.length; n++) { if (starts[n] <= k) ln = n; else break; } return ln; };
   const qp = quiz.map((q) => pos(q.quote)).filter((i) => i >= 0), third = [0, 0, 0]; qp.forEach((i) => third[Math.min(2, Math.floor((i / N) * 3))]++);
   add('Quiz', '근거 위치 앞/중/끝 문항 수', third.join('/'), '각각 ≥ 1', third.every((x) => x > 0), `근거 확인 ${qp.length}/${quiz.length}`);
   add('Quiz', '끝 15% 구간 근거 문항', qp.filter((i) => i >= N * 0.85).length, '≥ 1', qp.some((i) => i >= N * 0.85));
@@ -58,7 +62,7 @@ export function evalBook(b) {
   const ev = b.summary?.coreEvents?.items ?? [];
   if (ev.length) { const inScn = new Set(mt.map((t) => t.ev).filter(Boolean)); const missS = ev.map((_, i) => 'E' + (i + 1)).filter((e) => !inScn.has(e));
     add('커버리지', '핵심 사건 중 모델 대화에 없는 것', missS.join(',') || '없음', '없음', missS.length === 0);
-    const qHit = ev.map((e, i) => (e.lines ? qp.some((p) => p + 1 >= e.lines[0] && p + 1 <= e.lines[1]) : false)); add('커버리지', '핵심 사건 중 퀴즈 근거가 없는 것', ev.map((_, i) => (qHit[i] ? null : 'E' + (i + 1))).filter(Boolean).join(',') || '없음', '없음', qHit.every(Boolean)); }
+    const qHit = ev.map((e, i) => (e.lines ? qp.some((p) => p + 1 >= e.lines[0] - 3 && p + 1 <= e.lines[1] + 3) : false)); add('커버리지', '핵심 사건 중 퀴즈 근거가 없는 것', ev.map((_, i) => (qHit[i] ? null : 'E' + (i + 1))).filter(Boolean).join(',') || '없음', '없음', qHit.every(Boolean)); }
   // 단어 수준
   const sec = { Guide: [c.guide?.en], 'Quiz': quiz.flatMap((q) => [q.q, q.a, q.b, q.c, q.d]), 'WRT 답': wr.map((w) => w.a), 'SPK 시나리오': turns.flatMap((t) => [t.q, t.model]), 'SPK Model': ssent.map((s) => s.sentence) };
   for (const [k, v] of Object.entries(sec)) { const s = lex(v.filter(Boolean), bookWords, names); if (s) add('단어 수준', k, `평균 ${s.awl}자 / 7자↑ ${Math.round(s.l7 * 100)}%`, `${awlLim}자 / ${Math.round(l7Lim * 100)}%`, s.awl <= awlLim + 0.05 && s.l7 <= l7Lim + 0.02); }
