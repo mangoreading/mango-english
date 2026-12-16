@@ -116,7 +116,7 @@ function cleanSource(text: string, title: string): { text: string; clean?: Clean
   // 2-2) 이야기 중간에 끼는 쪽수 안내("Listen to the story found on pages 5 through 11.")는 그 줄만 뺀다
   L = L.filter((x) => { if (/^listen to the (story|chapter|part)s? (found )?(on|in) pages?\b/i.test(x)) { removed.push({ text: x, why: '쪽수 안내' }); return false; } return true; });
   // 2-3) 연습·시험 구간: 반복 따라읽기, 듣기 시험, 받아쓰기 등이 시작되면 그 줄부터 끝까지 뺀다(이야기가 어느 정도 나온 뒤에만)
-  const EX = [/^listen and repeat\.?$/i, /^listening test\.?$/i, /^listen to the (song|chant|poem|rhyme)\.?$/i, /^look, listen, and (write|check|circle|match|number)\b/i, /^listen and (write|check|circle|match|number|choose|number)\b/i, /^dictation\.?$/i, /^(now )?(it'?s|it is) your turn\.?$/i, /^(after you read|comprehension questions|activities)\.?$/i];
+  const EX = [/^listen and repeat\.?$/i, /^listening test\.?$/i, /^listen to the (song|chant|poem|rhyme)\.?$/i, /^look, listen, and (write|check|circle|match|number)\b/i, /^listen and (write|check|circle|match|number|choose|number)\b/i, /^dictation\.?$/i, /^listening comprehension\.?$/i, /^listen to the question and (choose|select)\b/i, /^(now )?(it'?s|it is) your turn\.?$/i, /^(after you read|comprehension questions|activities)\.?$/i];
   const ex = L.findIndex((x, i) => i >= 5 && i >= L.length * 0.15 && EX.some((r) => r.test(x)));
   if (ex >= 0) { for (const x of L.slice(ex)) removed.push({ text: x, why: '연습·듣기 시험 구간(따라읽기·시험·받아쓰기)' }); L = L.slice(0, ex); }
   // 3) 뒤쪽 안내: 용어 풀이, 녹음·제작·저작권 안내. 뒤쪽 40% 안에서 가장 앞에 나온 표시부터 끝까지 뺀다

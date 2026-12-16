@@ -1,3 +1,4 @@
+import { jsonrepair } from 'npm:jsonrepair@3';
 // Book Summary: 책 원문(음원을 글자로 바꾼 것)을 읽고 학습 컨텐츠의 기준이 되는 요약 정보를 만든다.
 // 본사(hq_admin / hq_editor)만 쓸 수 있다. Anthropic API 키는 Supabase 비밀 값 ANTHROPIC_API_KEY 에서만 읽는다.
 //
@@ -219,7 +220,7 @@ async function claude(key: string, body: Record<string, unknown>): Promise<strin
   U.calls++; U.input += (d.usage?.input_tokens ?? 0) + (d.usage?.cache_read_input_tokens ?? 0); U.output += d.usage?.output_tokens ?? 0; U.search += d.usage?.server_tool_use?.web_search_requests ?? 0;
   return (d.content ?? []).filter((c: { type?: string }) => c.type === 'text').map((c: { text?: string }) => c.text ?? '').join('\n').trim();
 }
-const lastJson = (s: string) => { const all = [...s.matchAll(/\{[\s\S]*\}/g)]; const m = all.length ? all[all.length - 1][0] : ''; if (!m) throw Object.assign(new Error('AI 답을 읽지 못했어요'), { status: 502 }); return JSON.parse(m); };
+const lastJson = (s: string) => { const all = [...s.matchAll(/\{[\s\S]*\}/g)]; const m = all.length ? all[all.length - 1][0] : ''; if (!m) throw Object.assign(new Error('AI 답을 읽지 못했어요'), { status: 502 }); try { return JSON.parse(m); } catch { try { return JSON.parse(jsonrepair(m)); } catch { throw Object.assign(new Error('AI 답의 형식이 깨졌어요(JSON)'), { status: 502 }); } } }; // 긴 책에서 따옴표·쉼표가 깨진 답이 오면 고쳐 읽고, 그래도 안 되면 호출한 쪽이 한 번 더 시도한다
 const numbered = (L: string[]) => L.map((s, i) => `[${i + 1}] ${s}`).join('\n');
 
 Deno.serve(async (req) => {
@@ -255,8 +256,7 @@ Deno.serve(async (req) => {
     const body = `${head}\nText lines N = ${L.length}, about ${words} words.\n\nBook text:\n${numbered(L)}`;
 
     if (mode === 'summary') {
-      const out = await claude(key, { max_tokens: 12000, system: SYS_SUMMARY, messages: [{ role: 'user', content: body }] });
-      const j = lastJson(out);
+      let j: Record<string, unknown> = {}; for (let at = 0; at < 2; at++) { const out = await claude(key, { max_tokens: 12000, system: SYS_SUMMARY, messages: [{ role: 'user', content: body }] }); try { j = lastJson(out); break; } catch (e) { if (at === 1) throw e; } } // 형식이 깨지면 한 번 더 요청
       const sum = normalize(j, L);
       const confidence = ['HIGH', 'MEDIUM', 'LOW'].includes(str(j.confidence)) ? str(j.confidence) : 'MEDIUM';
       const noEvidence = [...sum.events, ...sum.details].filter((s) => !lineRefs(s).length).length;
