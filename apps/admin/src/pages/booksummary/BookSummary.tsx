@@ -105,9 +105,20 @@ function cleanSource(text: string, title: string): { text: string; clean?: Clean
   });
   const pre = L.join('\n'); // 제목 확인은 앞 인사말(음원이 읽어 주는 제목)이 남아 있는 글로 한다
   // 2) 앞 인사말: 맨 앞에서만, 이야기가 시작되기 전 안내 문장
-  const HEAD = [/^welcome to the wonderful world of reading/i, /^in this .{0,40}(story|book),/i, /^are you ready to read\??$/i, /^here we go!?$/i, /^this is a (read[- ]aloud )?(recording|audiobook)/i];
-  let h = 0; while (h < Math.min(8, L.length - 5) && HEAD.some((r) => r.test(L[h]))) h++;
-  if (h > 0) { for (const x of L.slice(0, h)) removed.push({ text: x, why: '앞 인사말·안내' }); L = L.slice(h); }
+  const HEAD = [/^welcome to the wonderful world of reading/i, /^in this .{0,40}(story|book),/i, /^are you ready to read\??$/i, /^here we go!?$/i, /^this is a (read[- ]aloud )?(recording|audiobook)/i,
+    /^this audio program (has been|was) produced/i, /^all rights reserved\.?$/i, /^published and copyrighted\b/i, /^recorded by\b/i, /^(read|narrated|illustrated|retold|adapted) by\b/i, /^listen to the (story|book)\.?$/i, /^step into reading\.?$/i, /^step \d\.?$/i,
+    /^step into reading,? step \d\.?$/i, /^[Bb]y [A-Z][\w.'-]+(?: [A-Z][\w.'-]+){0,3}\.?$/];
+  const TITLEBY = /^[^.]{3,80} by [A-Z][\w.'-]+(?: [A-Z][\w.'-]+){0,3}\.?$/; // "제목 by 저자" (맨 앞 6줄에서만)
+  // 앞 12줄 안에서 안내 줄을 골라 뺀다(제목 줄이 사이에 끼어 있어도 건너뛴다)
+  const hs = new Set<number>(); for (let i = 0; i < Math.min(12, L.length - 5); i++) if (HEAD.some((r) => r.test(L[i])) || (i < 6 && TITLEBY.test(L[i]))) hs.add(i);
+  const h = hs.size;
+  if (h > 0) { for (const i of hs) removed.push({ text: L[i], why: '앞 인사말·안내' }); L = L.filter((_, i) => !hs.has(i)); }
+  // 2-2) 이야기 중간에 끼는 쪽수 안내("Listen to the story found on pages 5 through 11.")는 그 줄만 뺀다
+  L = L.filter((x) => { if (/^listen to the (story|chapter|part)s? (found )?(on|in) pages?\b/i.test(x)) { removed.push({ text: x, why: '쪽수 안내' }); return false; } return true; });
+  // 2-3) 연습·시험 구간: 반복 따라읽기, 듣기 시험, 받아쓰기 등이 시작되면 그 줄부터 끝까지 뺀다(이야기가 어느 정도 나온 뒤에만)
+  const EX = [/^listen and repeat\.?$/i, /^listening test\.?$/i, /^listen to the (song|chant|poem|rhyme)\.?$/i, /^look, listen, and (write|check|circle|match|number)\b/i, /^listen and (write|check|circle|match|number|choose|number)\b/i, /^dictation\.?$/i, /^(now )?(it'?s|it is) your turn\.?$/i, /^(after you read|comprehension questions|activities)\.?$/i];
+  const ex = L.findIndex((x, i) => i >= 5 && i >= L.length * 0.15 && EX.some((r) => r.test(x)));
+  if (ex >= 0) { for (const x of L.slice(ex)) removed.push({ text: x, why: '연습·듣기 시험 구간(따라읽기·시험·받아쓰기)' }); L = L.slice(0, ex); }
   // 3) 뒤쪽 안내: 용어 풀이, 녹음·제작·저작권 안내. 뒤쪽 40% 안에서 가장 앞에 나온 표시부터 끝까지 뺀다
   const TAIL = [/^these are the .{0,30}words in this book/i, /we hope you (have )?enjoyed/i, /this program was produced/i, /\b(text|illustrations?|production) copyright\b/i, /all rights reserved/i, /^executive producer/i, /^(the )?(end|fin)\.?\s*$/i];
   const from = Math.floor(L.length * 0.6); let c = -1; for (let i = from; i < L.length; i++) if (TAIL.some((r) => r.test(L[i]))) { c = i; break; }
