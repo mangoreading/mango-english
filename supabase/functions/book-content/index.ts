@@ -282,7 +282,7 @@ Deno.serve(async (req) => {
     const { data: prof } = await asUser.from('profiles').select('role').eq('id', u.user.id).maybeSingle();
     if (!prof || !['hq_admin', 'hq_editor'].includes(prof.role)) return json({ error: '본사 계정만 쓸 수 있어요' }, 403);
     const b = await req.json();
-    const ctx = newCtx(b.engine === 'openai' ? 'openai' : 'claude'); const engine = ctx.engine; ctx.effort = ['low', 'medium', 'high'].includes(String(b.effort)) ? String(b.effort) : (Array.isArray(b.only) && b.only.includes('wr') ? 'high' : 'medium'); // 규칙이 많은 WRT만 high, 나머지는 medium(속도·비용)
+    const ctx = newCtx(b.engine === 'openai' ? 'openai' : 'claude'); const engine = ctx.engine; ctx.effort = ['low', 'medium', 'high'].includes(String(b.effort)) ? String(b.effort) : (Array.isArray(b.only) && b.only.includes('wr') && String(b.text ?? '').length < 25000 ? 'high' : 'medium'); // 규칙이 많은 WRT만 high(긴 책은 생각이 출력 한도를 다 써서 빈 답이 오므로 medium), 나머지는 medium(속도·비용)
     const key = Deno.env.get(engine === 'openai' ? 'OPENAI_API_KEY' : 'ANTHROPIC_API_KEY');
     if (!key) return json({ error: (engine === 'openai' ? 'OPENAI_API_KEY' : 'ANTHROPIC_API_KEY') + ' 가 설정되어 있지 않아요' }, 500);
 
@@ -574,7 +574,7 @@ Deno.serve(async (req) => {
 
     const bank = Array.isArray(b.bank) ? b.bank.slice(0, 80).map((x: Record<string, string>) => `${str(x.sec)} | ${str(x.q)} | ${str(x.qKo)} | ${str(x.st)}`).join('\n') : '';
     if (want('wr')) user += `\n\nWRITING QUESTION BANK (sec | question | Korean | standard starter):\n${bank}`;
-    const j = await askJson(key, { max_tokens: 12000, system: SYS_B, messages: [{ role: 'user', content: user }], ctx });
+    const j = await askJson(key, { max_tokens: 16000, system: SYS_B, messages: [{ role: 'user', content: user }], ctx });
     const wrIssues: string[] = [];
     const capR = tier === 'B' ? 10 : tier === 'I' ? 14 : 18;
     const preOf = (st: string) => st.split('____')[0].trim().toLowerCase().replace(/\s+/g, ' ');

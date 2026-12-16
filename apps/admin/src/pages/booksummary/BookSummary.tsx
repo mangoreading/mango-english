@@ -107,7 +107,7 @@ function cleanSource(text: string, title: string): { text: string; clean?: Clean
   // 2) 앞 인사말: 맨 앞에서만, 이야기가 시작되기 전 안내 문장
   const HEAD = [/^welcome to the wonderful world of reading/i, /^in this .{0,40}(story|book),/i, /^are you ready to read\??$/i, /^here we go!?$/i, /^this is a (read[- ]aloud )?(recording|audiobook)/i,
     /^this audio program (has been|was) produced/i, /^all rights reserved\.?$/i, /^published and copyrighted\b/i, /^recorded by\b/i, /^(read|narrated|illustrated|retold|adapted) by\b/i, /^listen to the (story|book)\.?$/i, /^step into reading\.?$/i, /^step \d\.?$/i,
-    /^step into reading,? step \d\.?$/i, /^[Bb]y [A-Z][\w.'-]+(?: [A-Z][\w.'-]+){0,3}\.?$/];
+    /^step into reading,? step \d\.?$/i, /^listening library presents\b/i, /^read for you by\b/i, /^this is the author,? [A-Z]/i, /^[Bb]y [A-Z][\w.'-]+(?: [A-Z][\w.'-]+){0,3}\.?$/];
   const TITLEBY = /^[^.]{3,80} by [A-Z][\w.'-]+(?: [A-Z][\w.'-]+){0,3}\.?$/; // "제목 by 저자" (맨 앞 6줄에서만)
   // 앞 12줄 안에서 안내 줄을 골라 뺀다(제목 줄이 사이에 끼어 있어도 건너뛴다)
   const hs = new Set<number>(); for (let i = 0; i < Math.min(12, L.length - 5); i++) if (HEAD.some((r) => r.test(L[i])) || (i < 6 && TITLEBY.test(L[i]))) hs.add(i);
@@ -120,7 +120,7 @@ function cleanSource(text: string, title: string): { text: string; clean?: Clean
   const ex = L.findIndex((x, i) => i >= 5 && i >= L.length * 0.15 && EX.some((r) => r.test(x)));
   if (ex >= 0) { for (const x of L.slice(ex)) removed.push({ text: x, why: '연습·듣기 시험 구간(따라읽기·시험·받아쓰기)' }); L = L.slice(0, ex); }
   // 3) 뒤쪽 안내: 용어 풀이, 녹음·제작·저작권 안내. 뒤쪽 40% 안에서 가장 앞에 나온 표시부터 끝까지 뺀다
-  const TAIL = [/^these are the .{0,30}words in this book/i, /we hope you (have )?enjoyed/i, /this program was produced/i, /\b(text|illustrations?|production) copyright\b/i, /all rights reserved/i, /^executive producer/i, /^(the )?(end|fin)\.?\s*$/i];
+  const TAIL = [/^these are the .{0,30}words in this book/i, /we hope you (have )?enjoyed/i, /this program was produced/i, /\b(text|illustrations?|production) copyright\b/i, /all rights reserved/i, /^executive producer/i, /^thank you for listening\.?$/i, /^this is (the author,? )?[A-Z][a-z]+(?: [A-Z][a-z.]+){1,2}\.?$/, /^(the )?(end|fin)\.?\s*$/i];
   const from = Math.floor(L.length * 0.6); let c = -1; for (let i = from; i < L.length; i++) if (TAIL.some((r) => r.test(L[i]))) { c = i; break; }
   if (c >= 0) { if (c > 0 && /\bwords\.?$/i.test(L[c - 1]) && L[c - 1].split(/\s+/).length <= 5 && !/^(the )?end/i.test(L[c])) c--; const isEnd = /^(the )?(end|fin)\.?\s*$/i.test(L[c]); const cutAt = isEnd ? c + 1 : c; for (const x of L.slice(cutAt)) removed.push({ text: x, why: '뒤쪽 용어 풀이·제작/저작권 안내' }); L = L.slice(0, cutAt); }
   // 4) 이야기 끝 표시 뒤에 붙은 한 줄짜리 군더더기는 1)에서 정리됨
@@ -327,7 +327,7 @@ export function BookSummary() {
       if (has('sdlg')) jobs.push({ name: 'SPK', keys: ['sdlg'], run: (x) => call(['sdlg'], x) }); // SPK Model(ssent)은 시나리오의 모델 턴에서 만든다
       let finished = 0; const total = jobs.length;
       if (total) setBusy(`『${b.title}』 컨텐츠를 만드는 중… 0/${total} 완료`);
-      const withRetry = async (jb: Job) => { try { return await jb.run(); } catch (e) { await new Promise((r) => setTimeout(r, 5000)); return await jb.run(/max_tokens/.test((e as Error).message) ? { effort: 'medium' } : undefined); } }; // 생각하느라 출력 한도를 다 써서 빈 답이 오면(max_tokens) 두 번째는 생각 강도를 한 단계 낮춘다 // 일시적인 실패(서버 혼잡·시간 초과)는 한 번 더 자동으로 시도한다
+      const withRetry = async (jb: Job) => { let e1: Error; try { return await jb.run(); } catch (e) { e1 = e as Error; } await new Promise((r) => setTimeout(r, 5000)); try { return await jb.run(/max_tokens/.test(e1.message) ? { effort: 'medium' } : undefined); } catch (e) { if (!/max_tokens/.test((e as Error).message)) throw e; return await jb.run({ effort: 'low' }); } }; // 생각하느라 출력 한도를 다 써서 빈 답이 오면(max_tokens) 두 번째는 생각 강도를 한 단계 낮춘다 // 일시적인 실패(서버 혼잡·시간 초과)는 한 번 더 자동으로 시도한다
       const res = await Promise.allSettled(jobs.map((jb) => withRetry(jb).finally(() => { finished++; setBusy(`『${b.title}』 컨텐츠를 만드는 중… ${finished}/${total} 완료`); })));
       const out: Record<string, unknown> = {}; const failed: string[] = [];
       res.forEach((r, k) => { if (r.status === 'fulfilled') { for (const key of jobs[k].keys) if (key in r.value) out[key] = r.value[key]; } // 이 작업이 맡은 항목만 합친다(다른 작업의 빈 항목이 덮어쓰지 않게)
