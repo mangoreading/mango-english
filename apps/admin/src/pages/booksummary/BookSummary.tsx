@@ -596,7 +596,11 @@ function TextPopup({ title, text, focus, pf, onProof, onClose, onSave }: { title
 const PROMPT_BOXES: [string, string, string][] = [
   ['content.common', '① 공통 규칙', '모든 항목에 적용되는 규칙: 사용할 근거(Summary·원문), 사실만 쓰기, 레벨별 난이도, 한국어 품질.'],
   ['content.a', '② Guide · Vocab · Quiz', '첫 번째 호출: Info(Genre·Theme)와 Guide, Vocab, Quiz를 만드는 지시와 출력 형식.'],
-  ['content.b', '③ WRT Report · SPK Model · SPK 대화문', '두 번째 호출: WRT Report(질문 은행에서 선택, 하나의 Book Report로 이어지는 답변·Sentence Starter·Hint), SPK Model, SPK 대화문을 만드는 지시와 출력 형식.'],
+  ['content.b', '③ WRT Report', '두 번째 호출: WRT Report(질문 프레임, 하나의 Book Report로 이어지는 답변, 레벨별 Starter·Hint)를 만드는 지시와 출력 형식.'],
+  ['content.spk', '④ SPK 대화문 · SPK Sentence', 'WRT와 함께 요청될 때 ③ 뒤에 붙는 지시: SPK 대화문(sdlg)과 SPK Sentence(ssent).'],
+  ['content.scn', '⑤ SPK 시나리오 (AI 토론용)', 'AI 선생님과 학생이 나누는 토론의 계획(턴 구성, 질문·모델 답·힌트).'],
+  ['content.mdl', '⑥ SPK Model (모델 대화)', '시나리오를 바탕으로 학생이 읽고 따라 말하는 모델 대화를 만드는 지시.'],
+  ['content.review', '⑦ 검수 (AI 검수·보정)', '생성된 콘텐츠를 원문과 대조해 문제를 찾고 고치는 검수자 지시. 코드가 이미 검사하는 항목(길이·개수·보기 겹침 등)은 넣지 않아요.'],
 ];
 const GEN_ITEMS: [string, string][] = [['info', 'Info (저자·출판사·연도·쪽수)'], ['guide', 'Guide'], ['vocab', 'Vocab'], ['quiz', 'Quiz'], ['wr', 'WRT Report'], ['ssent', 'SPK Model (시나리오의 모델 대화)'], ['scn', 'SPK 시나리오(AI 토론용)']];
 function GenPick({ title, again, onClose, onGo }: { title: string; again: boolean; onClose: () => void; onGo: (s: Set<string>) => void }) {

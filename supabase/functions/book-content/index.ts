@@ -192,7 +192,7 @@ OUTPUT one JSON object: {"issues":[{"sec":"guide|vocab|quiz|wr|sdlg|ssent|scenar
 - Coverage gaps and anything you cannot fix with certainty: "fix": null.
 - At most 15 issues, most important first. No style preferences. If everything is fine return {"issues":[]}.`;
 
-const DEFAULTS = { 'content.common': COMMON, 'content.a': TASK_A, 'content.b': TASK_B };
+const DEFAULTS = { 'content.common': COMMON, 'content.a': TASK_A, 'content.b': TASK_B, 'content.spk': TASK_B_SPK.trim(), 'content.scn': TASK_C, 'content.mdl': TASK_D, 'content.review': REVIEW };
 
 let lastStop = ''; let lastLen = 0; let reqStart = Date.now();
 const elapsed = () => Date.now() - reqStart; // 서버 제한(약 150초)을 넘기지 않도록 재시도 전에 경과 시간을 본다
@@ -279,7 +279,7 @@ Deno.serve(async (req) => {
     const cust: Record<string, string> = {}; for (const x of saved ?? []) if (String(x.body ?? '').trim()) cust[x.key] = String(x.body);
     if (b.mode === 'prompts') return json({ defaults: DEFAULTS, custom: cust });
     const P = (k: keyof typeof DEFAULTS) => cust[k] ?? DEFAULTS[k];
-    const SYS_A = `${P('content.common')}\n\n${P('content.a')}`; const SPKX = (b.only ?? []).some((k: string) => k === 'sdlg' || k === 'ssent') || !Array.isArray(b.only) || !b.only.length; const SYS_B = `${P('content.common')}\n\n${P('content.b')}${SPKX ? TASK_B_SPK : ''}`; // SPK 대화(sdlg/ssent) 지시문은 그것을 요청했을 때만 붙인다
+    const SYS_A = `${P('content.common')}\n\n${P('content.a')}`; const SPKX = (b.only ?? []).some((k: string) => k === 'sdlg' || k === 'ssent') || !Array.isArray(b.only) || !b.only.length; const SYS_B = `${P('content.common')}\n\n${P('content.b')}${SPKX ? '\n\n' + P('content.spk') : ''}`; // SPK 대화(sdlg/ssent) 지시문은 그것을 요청했을 때만 붙인다
     // only: 만들 항목만 골라 요청한다(병렬 실행용). 없으면 예전처럼 part a/b 전체를 만든다
     const ONLY_OK = ['genre', 'theme', 'guide', 'vocab', 'quiz', 'wr', 'sdlg', 'ssent', 'scn', 'mdl'];
     const only: string[] = Array.isArray(b.only) ? b.only.map(String).filter((k: string) => ONLY_OK.includes(k)) : [];
@@ -398,7 +398,7 @@ Deno.serve(async (req) => {
       if (Array.isArray(view.vocab)) for (const v of view.vocab as any[]) { const q = String(v.word ?? '').toLowerCase().split(/\s+/).map((x) => x.replace(/[^a-z]/g, '')).filter(Boolean); const st = q.map((t) => (t.length >= 6 ? t.slice(0, -2) : t.length >= 4 ? t.slice(0, -1) : t)); v.count_in_book = q.length ? (allT.match(new RegExp('\\b' + st.join('[a-z]* '), 'g')) ?? []).length : 0; }
       if (!['low', 'medium', 'high'].includes(String(b.effort))) ctx.effort = 'high'; // 검수는 기본 high, 요청에서 effort를 주면 그 값을 쓴다
       const ruser = `${head}\n\nSUMMARY (source of truth):\n${JSON.stringify(sumObj)}\n\nBOOK TEXT:\n${lines}\n\nCOUNTS (the numbers that were requested; the scenario has about ${BAND.scn} turns (+/-1) of which ${mN} (+/-1) are inModel, and the SPK Model (ssent) has ${mN} (+/-1) lines; never report a different count for them; vocab, quiz and wr are MAXIMUMS, fewer is fine when the book is short, so never report a lower count as a problem): ${JSON.stringify({ vocab: C.vocab, quiz: C.quiz, wr: C.per.reduce((x, y) => x + y, 0) })}\n\nWORD FREQUENCY IN THE BOOK: ${freqTop}${ceText}\n\nCONTENT TO REVIEW:\n${JSON.stringify(view)}`;
-      const rj = await askJson(key, { max_tokens: 16000, system: `${P('content.common')}\n\n${REVIEW}`, messages: [{ role: 'user', content: ruser }], ctx });
+      const rj = await askJson(key, { max_tokens: 16000, system: `${P('content.common')}\n\n${P('content.review')}`, messages: [{ role: 'user', content: ruser }], ctx });
       const out: Record<string, any> = JSON.parse(JSON.stringify(cin)); const issues: { sec: string; n: number; problem: string; fixed: boolean }[] = [];
       const ssB = new Set((Array.isArray(cin.ssent) ? cin.ssent : []).map((x: any) => norm(String(x.sentence ?? ''))));
       for (const it of arr(rj.issues).slice(0, 15)) {
@@ -448,7 +448,7 @@ Deno.serve(async (req) => {
       const scn = (b.scenario ?? {}) as { turns?: Record<string, unknown>[]; opening?: string };
       const slim = arr(scn.turns).map((t, i) => ({ n: i + 1, ev: str(t.ev), type: t.type, q: t.q, model: t.model, react: t.react, inModel: t.inModel }));
       const duser = `${user}\n\nSCENARIO (source of the facts and of the flow):\n${JSON.stringify({ opening: scn.opening ?? '', turns: slim })}`;
-      const j = await askJson(key, { max_tokens: 6000, system: `${P('content.common')}\n\n${TASK_D}`, messages: [{ role: 'user', content: duser + fb }], ctx });
+      const j = await askJson(key, { max_tokens: 6000, system: `${P('content.common')}\n\n${P('content.mdl')}`, messages: [{ role: 'user', content: duser + fb }], ctx });
       const want = counts.model_turns as number; const lex = Number(b.lexile) > 0 ? Number(b.lexile) : ({ B: 400, I: 650, A: 900 } as Record<string, number>)[tier];
       const maxW = lex < 500 ? 6 : lex < 800 ? 10 : lex < 1000 ? 12 : 16; // 규칙표의 문장 길이 상한
       const wc = (x: string) => x.split(/\s+/).filter(Boolean).length; const bad: string[] = [];
@@ -476,7 +476,7 @@ Deno.serve(async (req) => {
     }
     if (part === 'c') {
       const attemptC = async (fb: string) => {
-      const j = await askJson(key, { max_tokens: 12000, system: `${P('content.common')}\n\n${TASK_C}`, messages: [{ role: 'user', content: user + fb }], ctx });
+      const j = await askJson(key, { max_tokens: 12000, system: `${P('content.common')}\n\n${P('content.scn')}`, messages: [{ role: 'user', content: user + fb }], ctx });
       const sc = (j.scenario ?? {}) as Record<string, unknown>; const nLines = L.length;
       const okEv = (e: string) => { if (!e) return true; const nums = [...e.matchAll(/\d+/g)].map((m) => +m[0]); return nums.length > 0 && nums.every((n) => n >= 1 && n <= nLines); };
       const bad: string[] = [];
