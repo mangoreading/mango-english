@@ -623,17 +623,23 @@ function AutoTa({ value, onChange, disabled }: { value: string; onChange: (v: st
 function PromptPopup({ onClose }: { onClose: () => void }) {
   const [def, setDef] = useState<Record<string, string>>({}); const [val, setVal] = useState<Record<string, string>>({}); const [orig, setOrig] = useState<Record<string, string>>({});
   const [st, setSt] = useState('불러오는 중…'); const [saving, setSaving] = useState(false);
+  const [help, setHelp] = useState<[string, string, string, string[]][]>([]); // ⑧ 자동 보정용: [키, 제목, 설명, 꼭 있어야 하는 {자리}]
   useEffect(() => { (async () => {
     const { data, error } = await supabase.functions.invoke('book-content', { body: { mode: 'prompts' } });
     if (error) { setSt('불러오지 못했어요: ' + await fnError(error)); return; }
-    const d = data.defaults as Record<string, string>; const c = data.custom as Record<string, string>; const v = Object.fromEntries(PROMPT_BOXES.map(([k]) => [k, c[k] ?? d[k]]));
+    const d = data.defaults as Record<string, string>; const c = data.custom as Record<string, string>;
+    const hm = (data.helpMeta ?? {}) as Record<string, { title: string; desc: string; vars: string[] }>;
+    const hl: [string, string, string, string[]][] = Object.keys(hm).map((n) => ['help.' + n, hm[n].title, hm[n].desc, hm[n].vars]); setHelp(hl);
+    const v = Object.fromEntries([...PROMPT_BOXES.map(([k]) => k), ...hl.map(([k]) => k)].map((k) => [k, c[k] ?? d[k]]));
     setDef(d); setVal(v); setOrig(v); setSt('');
   })(); }, []);
   const dirty = JSON.stringify(val) !== JSON.stringify(orig);
   const close = () => { if (!dirty || window.confirm('저장하지 않은 변경이 있어요. 닫을까요?')) onClose(); };
   async function save() {
+    const miss = help.filter(([k, , , vars]) => vars.some((x) => !(val[k] ?? '').includes('{' + x + '}'))); // 서버가 값을 채우는 {자리}가 지워졌으면 저장하지 않는다
+    if (miss.length) return setSt('저장하지 않았어요: ' + miss.map(([, t, , vars]) => `${t}(${vars.map((x) => '{' + x + '}').join(' ')})`).join(', ') + ' 의 {자리}를 지우면 안 돼요.');
     setSaving(true);
-    const rows = PROMPT_BOXES.map(([k]) => ({ key: k, body: val[k] === def[k] ? '' : val[k], updated_at: new Date().toISOString() }));
+    const rows = [...PROMPT_BOXES.map(([k]) => k), ...help.map(([k]) => k)].map((k) => ({ key: k, body: val[k] === def[k] ? '' : val[k], updated_at: new Date().toISOString() }));
     const { error } = await supabase.from('ai_prompts').upsert(rows, { onConflict: 'key' }); setSaving(false);
     if (error) return setSt('저장하지 못했어요: ' + error.message);
     setOrig(val); setSt('저장했어요. 다음 [AI 생성]부터 적용돼요.');
@@ -649,6 +655,13 @@ function PromptPopup({ onClose }: { onClose: () => void }) {
               <button type="button" className="btn-gray bc-sm" disabled={val[k] === def[k]} onClick={() => setVal({ ...val, [k]: def[k] })}>기본값으로</button></div>
             <AutoTa value={val[k] ?? ''} onChange={(v) => setVal({ ...val, [k]: v })} disabled={!def[k]} />
           </div>))}
+        {help.length > 0 && <div style={{ marginTop: 18, paddingTop: 10, borderTop: '2px solid var(--line)' }}><b>⑧ 자동 보정용 프롬프트</b><p className="muted" style={{ fontSize: 12, lineHeight: 1.6 }}>생성 직후 문제를 자동으로 고칠 때 쓰는 짧은 지시문이에요. <b>{'{items}'} 처럼 중괄호로 묶인 이름은 서버가 실제 값을 채우는 자리라서 지우거나 바꾸면 안 돼요.</b> 위쪽 줄은 system 문구, <code>=====USER=====</code> 아래는 user 문구예요.</p>
+          {help.map(([k, title, desc, vars]) => (
+            <div key={k} style={{ marginBottom: 14 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><b>{title}</b><span className="muted" style={{ fontSize: 12, flex: 1 }}>{desc} · 자리: {vars.map((x) => '{' + x + '}').join(' ')}</span>
+                <button type="button" className="btn-gray bc-sm" disabled={val[k] === def[k]} onClick={() => setVal({ ...val, [k]: def[k] })}>기본값으로</button></div>
+              <AutoTa value={val[k] ?? ''} onChange={(v) => setVal({ ...val, [k]: v })} disabled={!def[k]} />
+            </div>))}</div>}
       </div>
       <div className="bs-pf"><span className="muted">{st}</span><span style={{ display: 'flex', gap: 8 }}><button type="button" className="btn-gray" onClick={close}>닫기</button><button type="button" className="bs-ai" disabled={!dirty || saving} onClick={save}>저장</button></span></div>
     </div></div>
