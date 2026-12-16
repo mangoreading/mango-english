@@ -571,7 +571,7 @@ Deno.serve(async (req) => {
       if (want('quiz') && quiz.length) { const qf = (o: any) => [o.q, o.a, o.b, o.c, o.d]; let st = lexStats(quiz.flatMap(qf)); if (lexOver(st)) { const items: { id: string; text: string; hard: string[] }[] = []; quiz.forEach((o: any, i) => (['q', 'a', 'b', 'c', 'd'] as const).forEach((k) => { const h = [...lexStats([o[k]]).hard.keys()]; if (h.length) items.push({ id: `${i}:${k}`, text: o[k], hard: h }); })); const fx = await simplify(items); fx.forEach((v, id) => { const [i, k] = id.split(':'); (quiz as any)[Number(i)][k] = v.text; }); st = lexStats(quiz.flatMap(qf)); } if (lexOver(st)) cntIssues.push(lexMsg('Quiz', st)); }
       if (want('guide') && str(g.en)) { const st = lexStats([str(g.en)]); if (lexOver(st)) cntIssues.push(lexMsg('Guide', st)); }
       if (want('vocab') && vocab.length) { const st = lexStats(vocab.flatMap((o: any) => [str(o.def), str(o.ex)])); if (lexOver(st)) cntIssues.push(lexMsg('Vocab 정의·예문', st)); }
-      if (want('quiz') && quiz.length) { const qb = await verifyClaims(quiz.map((o: any, i) => ({ id: `q${i + 1}`, q: o.q, a: o[o.ans] }))); qb.forEach((why, id) => cntIssues.push(`Quiz ${id.slice(1)}번: 원문에서 확인되지 않아요 (${why})`)); } // 질문의 전제와 정답이 원문에 있는지 따로 확인
+      let qb = new Map<string, string>(); if (want('quiz') && quiz.length) { qb = await verifyClaims(quiz.map((o: any, i) => ({ id: `q${i + 1}`, q: o.q, a: o[o.ans] }))); } // 질문의 전제와 정답이 원문에 있는지 따로 확인
       // 오답 보기 점검: 정답과 뜻이 겹치거나 질문에 답이 되지 않는 보기는 한 번만 다시 쓴다
       if (want('quiz') && quiz.length) {
         try {
@@ -592,6 +592,25 @@ Deno.serve(async (req) => {
           } catch { /* 보정 실패는 건너뛴다 */ }
           const left = quiz.filter((o: any) => offend(o).length).length; if (left) cntIssues.push(`Quiz 보기가 서로 겹치는 문항 ${left}개`);
         }
+        // 자동 고치기: (1) 원문에서 확인되지 않은 문항, (2) 퀴즈 근거가 없는 핵심 사건 — 해당 문항을 원문에 분명히 나온 사실로 다시 쓰게 하고, 사실 확인을 통과한 것만 받아들인다
+        {
+          const nl2 = L.map((x) => x.toLowerCase().replace(/[^a-z0-9' ]/g, ' ').replace(/\s+/g, ' ').trim()); const st2: number[] = []; let J2 = ''; nl2.forEach((x) => { st2.push(J2.length); J2 += x + ' '; });
+          const lineOf2 = (qt: string) => { const t = qt.toLowerCase().replace(/[^a-z0-9' ]/g, ' ').replace(/\s+/g, ' ').trim(); if (!t) return -1; const k = J2.indexOf(t.slice(0, 50)); if (k < 0) return -1; let ln = 0; for (let n = 0; n < st2.length; n++) { if (st2[n] <= k) ln = n; else break; } return ln + 1; };
+          const targets: { i: number; why: string; ev?: CEv }[] = [...qb.keys()].map((id) => ({ i: Number(id.slice(1)) - 1, why: `the claim cannot be confirmed from the text (${qb.get(id)})` }));
+          if (CE.length) { const pl = quiz.map((o: any) => lineOf2(o.quote)); const used = new Set(targets.map((t) => t.i));
+            CE.forEach((e) => { if (pl.some((p, n) => p > 0 && p >= e.lines[0] - 3 && p <= e.lines[1] + 3 && !used.has(n))) return; if (pl.some((p) => p > 0 && p >= e.lines[0] - 3 && p <= e.lines[1] + 3 && !used.has(pl.indexOf(p)))) return;
+              const cand = quiz.map((_, n) => n).filter((n) => !used.has(n) && n < quiz.length - 1).sort((x, y) => { const dx = Math.abs((pl[x] > 0 ? pl[x] : 0) - (e.lines[0] + e.lines[1]) / 2), dy = Math.abs((pl[y] > 0 ? pl[y] : 0) - (e.lines[0] + e.lines[1]) / 2); return dy - dx; }); // 사건에서 가장 먼 곳의 문항을 바꾼다(마지막 문항은 결말 문항이라 건드리지 않는다)
+              const covered = (n: number) => CE.some((e2) => e2.id !== e.id && pl[n] > 0 && pl[n] >= e2.lines[0] - 3 && pl[n] <= e2.lines[1] + 3); const pick = cand.find((n) => !covered(n)) ?? cand[0]; if (pick !== undefined) { used.add(pick); targets.push({ i: pick, why: `replace it with a question about core event ${e.id}`, ev: e }); } }); }
+          if (targets.length) {
+            try {
+              const rj = await askJson(key, { max_tokens: 6000, effort: 'low', system: 'You rewrite multiple-choice reading questions for Korean elementary EFL students using ONLY the BOOK TEXT. Return JSON only.', messages: [{ role: 'user', content: `BOOK TEXT:\n${lines}\n\nRewrite each question below completely. Reasons: "the claim cannot be confirmed" = the old question presumed something the text does not say: ask about something the text states in plain words about the same part of the story. "replace it with a question about core event" = ask about that core event (its lines are given) with an answer stated in those lines. Every new question: one clear thing asked, the subject named in full, correct answer stated in the text, three believable wrong options of the same kind (never silly, none could also be correct, none contained in another option), all four options similar in length (the correct one NOT the longest), at most ${tier === 'B' ? 5 : tier === 'I' ? 7 : 9} words per option, simplest words, "quote" = the shortest passage (1-3 consecutive sentences) copied EXACTLY from the book that proves the answer, "exp" = Korean explanation (2 simple 해요 sentences using only facts of the quote). Put the correct answer in "a". Items: ${JSON.stringify(targets.map((t) => ({ i: t.i, old: { q: (quiz[t.i] as any).q, a: (quiz[t.i] as any)[(quiz[t.i] as any).ans] }, reason: t.why, lines: t.ev ? `L${t.ev.lines[0]}-${t.ev.lines[1]}: ${t.ev.en}` : undefined })))}\nReturn {"fix":[{"i":0,"q":"","a":"","b":"","c":"","d":"","exp":"","quote":""}]}` }], ctx });
+              const cands = arr(rj.fix).map((f) => ({ i: Number(f.i), q: str(f.q), opts: [str(f.a), str(f.b), str(f.c), str(f.d)], exp: str(f.exp), quote: str(f.quote) })).filter((f) => targets.some((t) => t.i === f.i) && f.q && f.opts.every(Boolean) && inText(f.quote));
+              const again = await verifyClaims(cands.map((f) => ({ id: `q${f.i + 1}`, q: f.q, a: f.opts[0] })));
+              let okN = 0; for (const f of cands) { if (again.has(`q${f.i + 1}`)) continue; const ok = f.opts[0]; const o = [...f.opts]; for (let n = 3; n > 0; n--) { const k = Math.floor(Math.random() * (n + 1)); [o[n], o[k]] = [o[k], o[n]]; } Object.assign(quiz[f.i], { q: f.q, a: o[0], b: o[1], c: o[2], d: o[3], ans: ['a', 'b', 'c', 'd'][o.indexOf(ok)], exp: f.exp, quote: f.quote }); qb.delete(`q${f.i + 1}`); okN++; }
+              cntIssues.push(`Quiz 자동 고치기 ${okN}/${targets.length}건 적용`);
+            } catch { /* 고치기 실패는 건너뛴다 */ }
+          }
+        }
         // 핵심 사건 커버리지: 퀴즈 근거(quote) 줄이 사건 줄 범위(±3)에 들어오는 문항이 있어야 한다
         if (CE.length) {
           const nl = L.map((x) => x.toLowerCase().replace(/[^a-z0-9' ]/g, ' ').replace(/\s+/g, ' ').trim()); const starts: number[] = []; let J = ''; nl.forEach((x) => { starts.push(J.length); J += x + ' '; });
@@ -600,6 +619,7 @@ Deno.serve(async (req) => {
           CE.forEach((e) => { if (!pl.some((p) => p > 0 && p >= e.lines[0] - 3 && p <= e.lines[1] + 3)) cntIssues.push(`핵심 사건 ${e.id}(${e.en.slice(0, 40)})를 근거로 하는 퀴즈가 없어요`); });
         }
       }
+      qb.forEach((why, id) => cntIssues.push(`Quiz ${id.slice(1)}번: 원문에서 확인되지 않아요 (${why})`));
       return json({ genre: str(j.genre) === 'Nonfiction' ? 'Nonfiction' : 'Fiction', theme: str(j.theme).slice(0, 40), guide: { en: str(g.en), ko: str(g.ko) }, vocab, quiz, issues: cntIssues, dropped: { quote: quiz.filter((x) => !x.quote).length, vocabNotInText: vocabOff }, usage: ctx.usage, engine });
     }
 
