@@ -120,7 +120,7 @@ function cleanSource(text: string, title: string): { text: string; clean?: Clean
   const ex = L.findIndex((x, i) => i >= 5 && i >= L.length * 0.15 && EX.some((r) => r.test(x)));
   if (ex >= 0) { for (const x of L.slice(ex)) removed.push({ text: x, why: '연습·듣기 시험 구간(따라읽기·시험·받아쓰기)' }); L = L.slice(0, ex); }
   // 3) 뒤쪽 안내: 용어 풀이, 녹음·제작·저작권 안내. 뒤쪽 40% 안에서 가장 앞에 나온 표시부터 끝까지 뺀다
-  const TAIL = [/^these are the .{0,30}words in this book/i, /we hope you (have )?enjoyed/i, /this program was produced/i, /\b(text|illustrations?|production) copyright\b/i, /all rights reserved/i, /^executive producer/i, /^thank you for listening\.?$/i, /^this is (the author,? )?[A-Z][a-z]+(?: [A-Z][a-z.]+){1,2}\.?$/, /^(the )?(end|fin)\.?\s*$/i];
+  const TAIL = [/^these are the .{0,30}words in this book/i, /we hope you (have )?enjoyed/i, /this program was produced/i, /\b(text|illustrations?|production) copyright\b/i, /all rights reserved/i, /^executive producer/i, /^thank you for listening\.?$/i, /^this is (the author,? )?mary pope osborne\.?$/i, /^(the )?(end|fin)\.?\s*$/i];
   const from = Math.floor(L.length * 0.6); let c = -1; for (let i = from; i < L.length; i++) if (TAIL.some((r) => r.test(L[i]))) { c = i; break; }
   if (c >= 0) { if (c > 0 && /\bwords\.?$/i.test(L[c - 1]) && L[c - 1].split(/\s+/).length <= 5 && !/^(the )?end/i.test(L[c])) c--; const isEnd = /^(the )?(end|fin)\.?\s*$/i.test(L[c]); const cutAt = isEnd ? c + 1 : c; for (const x of L.slice(cutAt)) removed.push({ text: x, why: '뒤쪽 용어 풀이·제작/저작권 안내' }); L = L.slice(0, cutAt); }
   // 4) 이야기 끝 표시 뒤에 붙은 한 줄짜리 군더더기는 1)에서 정리됨
