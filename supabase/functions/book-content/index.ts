@@ -641,6 +641,21 @@ Deno.serve(async (req) => {
       if (fixedN) wrIssues.push(`사실 검증: 원문에서 확인되지 않은 답 ${fixedN}건을 원문에 있는 사실로 다시 썼어요`);
       bad.forEach((why, id) => { const i = Number(id.slice(1)); wrIssues.push(`${i + 1}번 답이 원문에서 확인되지 않아요 (${why})`); });
     }
+    // 길이 보정(사실 검증 뒤): 검증 단계의 다시 쓰기가 답을 길게 만들 수 있어서, 끝에서 한 번 더 상한을 맞춘다. 줄이기만 하므로 사실은 늘지 않는다. 2차에서는 처음보다 확실히 짧아지면(상한+2 이내) 받아들인다.
+    if (want('wr')) {
+      for (let round = 0; round < 2; round++) {
+        const over = wr.map((w, idx) => ({ w, idx })).filter(({ w }) => (w._op ? wcw(w.a) > capR : wcw(w.a) > capF));
+        if (!over.length) break;
+        try {
+          const rj = await askJson(key, { max_tokens: 5000, effort: 'low', system: 'You shorten report answers for Korean elementary EFL students. Return JSON only.', messages: [{ role: 'user', content: `Shorten each answer "a" to AT MOST the "max" given in each item (items with "op": true: ${capR} words; items with "op": false: ${capF} words). It must still start with the words of its starter "st" before the first blank and fill every blank, keep the key fact (who did what; keep "At first / Then / Finally" only if it is short), drop extra details, lists and side clauses, use simple words, ONE natural complete sentence, nothing that is not already in "a". Also give "aKo" (Korean, 해요체). Items: ${JSON.stringify(over.map(({ w, idx }) => ({ i: idx, op: w._op, max: w._op ? capR : capF, now: wcw(w.a), q: w.q, st: w.st, a: w.a })))}\nReturn {"fix":[{"i":0,"a":"","aKo":""}]}` }], ctx });
+          arr(rj.fix).forEach((f) => { const t = wr[Number(f.i)]; const na = str(f.a); if (!t || !na || !startsOk(t.st, na)) return; const cap = t._op ? capR : capF; const nw = wcw(na);
+            if (nw <= cap || (round > 0 && nw <= cap + 2 && nw < wcw(t.a))) { t.a = na; if (str(f.aKo)) t.aKo = str(f.aKo); } });
+        } catch { break; }
+      }
+      const still = wr.filter((w) => (w._op ? wcw(w.a) > capR : wcw(w.a) > capF)).length;
+      for (let k = wrIssues.length - 1; k >= 0; k--) if (/사실 답이/.test(wrIssues[k])) wrIssues.splice(k, 1);
+      if (still) wrIssues.push(`답 길이 상한을 못 맞춘 문항 ${still}개`);
+    }
     const sdlg = arr(j.sdlg).map((o) => ({ a: str(o.a), b: str(o.b) })).filter((o) => o.a && o.b);
     const bset = new Set(sdlg.map((x) => norm(x.b))); // SPK Sentence 는 대화문 속 학생(B) 문장에서만 고른다
     const qOf = new Map(sdlg.map((x) => [norm(x.b), x.a]));

@@ -50,7 +50,8 @@ export function evalBook(b) {
   const mt = turns.filter((t) => t.inModel), rec = mt.filter((t) => !['why', 'opinion', 'personal', 'askback'].includes(t.type)).length;
   add('SPK', '모델 턴 중 사실 회상 비율', +(rec / Math.max(1, mt.length)).toFixed(2), '≤ 0.70', rec / Math.max(1, mt.length) <= 0.7);
   const long6 = mt.filter((t) => W(t.model).length > mw).length; add('SPK', `모범 답 ${mw}단어 초과 비율`, +(long6 / Math.max(1, mt.length)).toFixed(2), '≤ 0.20', long6 / Math.max(1, mt.length) <= 0.2);
-  const reacts = [...turns.map((t) => t.react), ...ssent.map((s) => s.r)].filter(Boolean).map(norm); const cnt = {}; reacts.forEach((r) => (cnt[r] = (cnt[r] || 0) + 1)); const mx = Math.max(0, ...Object.values(cnt));
+  const reacts = [...turns.map((t) => t.react), ...ssent.map((s) => s.r)].filter(Boolean).map(norm); // 서버는 시나리오 반응과 Model 대화 반응을 따로 돌려 쓰므로 반복도 목록별로 센다
+  const mxOf = (arr) => { const c2 = {}; arr.filter(Boolean).map(norm).forEach((r) => (c2[r] = (c2[r] || 0) + 1)); return Math.max(0, ...Object.values(c2)); }; const mx = Math.max(mxOf(turns.map((t) => t.react)), mxOf(ssent.map((s) => s.r)));
   add('SPK', '같은 반응 문구 최대 반복', mx, '≤ 2', mx <= 2, reacts.filter((r) => /oh,? i see/.test(r)).length ? `"Oh, I see" ${reacts.filter((r) => /oh,? i see/.test(r)).length}회` : '');
   add('SPK', '마지막 턴이 되묻기', turns.length ? turns[turns.length - 1].type === 'askback' : false, '예', turns.length ? turns[turns.length - 1].type === 'askback' : false);
   // 커버리지(핵심 사건)
