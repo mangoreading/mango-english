@@ -6,7 +6,7 @@ import { COMMON, TASK_A, TASK_B, TASK_B_SPK, TASK_C, TASK_D, REVIEW, HELP, HELP_
 const MODEL = Deno.env.get('BOOK_CONTENT_MODEL') ?? Deno.env.get('BOOK_SUMMARY_MODEL') ?? 'claude-sonnet-5-5';
 const OPENAI_MODEL = Deno.env.get('OPENAI_TEXT_MODEL') ?? 'gpt-6.2-sol';
 const OPENAI_EFFORT = Deno.env.get('OPENAI_REASONING_EFFORT') ?? 'low';
-type Ctx = { engine: 'claude' | 'openai'; effort?: string; usage: { calls: number; input: number; output: number; reasoning: number; cacheRead: number; cacheWrite: number } }; // 요청마다 따로 쓴다(동시에 여러 요청이 와도 섞이지 않게)
+type Ctx = { engine: 'claude' | 'openai'; effort?: string; book?: string; usage: { calls: number; input: number; output: number; reasoning: number; cacheRead: number; cacheWrite: number } }; // 요청마다 따로 쓴다(동시에 여러 요청이 와도 섞이지 않게)
 const newCtx = (engine: 'claude' | 'openai'): Ctx => ({ engine, usage: { calls: 0, input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 } });
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
@@ -21,8 +21,16 @@ const DEFAULTS: Record<string, string> = { 'content.common': COMMON, 'content.a'
 
 let lastStop = ''; let lastLen = 0; let reqStart = Date.now();
 const elapsed = () => Date.now() - reqStart; // 서버 제한(약 150초)을 넘기지 않도록 재시도 전에 경과 시간을 본다
+const SYS_BASE = 'You write and check English-learning content for Korean elementary school students from ONE children\'s book, which is given first as BOOK TEXT. Follow the INSTRUCTIONS that come after it. Return JSON only.';
 async function callClaude(key: string, rawBody: Record<string, unknown>): Promise<string> {
-  const { ctx, effort: effortOv, ...body } = rawBody as Record<string, unknown> & { ctx: Ctx; effort?: string };
+  const { ctx, effort: effortOv, ...body0 } = rawBody as Record<string, unknown> & { ctx: Ctx; effort?: string };
+  let body: Record<string, unknown> = body0;
+  // 프롬프트 캐시: 책 원문을 맨 앞(공통 system 다음)에 두고 캐시 표시를 붙인다. 같은 책의 다음 호출들은 이 부분을 10% 값으로 읽는다.
+  // 호출마다 다른 지시문(system)은 원문 뒤 user 글로 옮겨, 캐시되는 앞부분이 모든 호출에서 똑같게 한다.
+  if (ctx.book && typeof body0.system === 'string' && Array.isArray(body0.messages) && body0.messages.length === 1) {
+    const m0 = body0.messages[0] as { content?: unknown }; const pre = `BOOK TEXT:\n${ctx.book}\n\n`;
+    if (typeof m0.content === 'string' && m0.content.startsWith(pre)) body = { ...body0, system: SYS_BASE, messages: [{ role: 'user', content: [{ type: 'text', text: pre.trimEnd(), cache_control: { type: 'ephemeral' } }, { type: 'text', text: `INSTRUCTIONS:\n${body0.system}\n\n---\n\n${m0.content.slice(pre.length)}` }] }] };
+  }
   const usage = ctx.usage;
   // 일시적인 오류(429 · 5xx · 529 과부하)는 잠깐 쉬었다가 두 번까지 다시 시도한다
   let last = '';
@@ -135,6 +143,7 @@ Deno.serve(async (req) => {
     else if (part === 'c') { counts.turns = BAND.scn; counts.model_turns = mN; }
     else { if (want('wr')) { counts.wr = C.per.reduce((x, y) => x + y, 0); counts.wr_per_section = { WR01: C.per[0], WR02: C.per[1], WR03: C.per[2], WR04: C.per[3], WR05: C.per[4] }; } if (want('sdlg') || want('ssent')) { counts.rounds = C.rounds; counts.ssent = C.ssent; } }
     const lines = L.map((s, i) => `[${i + 1}] ${s}`).join('\n');
+    ctx.book = lines; // 같은 책의 모든 AI 호출이 맨 앞에 같은 원문을 두어 프롬프트 캐시를 함께 쓴다
     // 핵심 사건(Core Events): Book Summary 단계에서 정한 이야기 뼈대. 레벨별 개수(B 4 · I 4 · A 5 이하)만 쓰고, 모자라면 중요도(rank)가 낮은 것부터 뺀다
     const sumObj = { ...((b.summary ?? {}) as Record<string, unknown>) }; const ceRaw = ((sumObj.coreEvents ?? {}) as { items?: unknown[] }).items; delete sumObj.coreEvents;
     type CEv = { id: string; en: string; lines: [number, number]; kind: string; rank: number };
@@ -223,7 +232,7 @@ Deno.serve(async (req) => {
       const allT = L.join(' ').toLowerCase();
       if (Array.isArray(view.vocab)) for (const v of view.vocab as any[]) { const q = String(v.word ?? '').toLowerCase().split(/\s+/).map((x) => x.replace(/[^a-z]/g, '')).filter(Boolean); const st = q.map((t) => (t.length >= 6 ? t.slice(0, -2) : t.length >= 4 ? t.slice(0, -1) : t)); v.count_in_book = q.length ? (allT.match(new RegExp('\\b' + st.join('[a-z]* '), 'g')) ?? []).length : 0; }
       if (!['low', 'medium', 'high'].includes(String(b.effort))) ctx.effort = 'high'; // 검수는 기본 high, 요청에서 effort를 주면 그 값을 쓴다
-      const ruser = `${head}\n\nSUMMARY (source of truth):\n${JSON.stringify(sumObj)}\n\nBOOK TEXT:\n${lines}\n\nCOUNTS (the numbers that were requested; the scenario has about ${BAND.scn} turns (+/-1) of which ${mN} (+/-1) are inModel, and the SPK Model (ssent) has ${mN} (+/-1) lines; never report a different count for them; vocab, quiz and wr are MAXIMUMS, fewer is fine when the book is short, so never report a lower count as a problem): ${JSON.stringify({ vocab: C.vocab, quiz: C.quiz, wr: C.per.reduce((x, y) => x + y, 0) })}\n\nWORD FREQUENCY IN THE BOOK: ${freqTop}${ceText}\n\nCONTENT TO REVIEW:\n${JSON.stringify(view)}`;
+      const ruser = `BOOK TEXT:\n${lines}\n\n${head}\n\nSUMMARY (source of truth):\n${JSON.stringify(sumObj)}\n\nCOUNTS (the numbers that were requested; the scenario has about ${BAND.scn} turns (+/-1) of which ${mN} (+/-1) are inModel, and the SPK Model (ssent) has ${mN} (+/-1) lines; never report a different count for them; vocab, quiz and wr are MAXIMUMS, fewer is fine when the book is short, so never report a lower count as a problem): ${JSON.stringify({ vocab: C.vocab, quiz: C.quiz, wr: C.per.reduce((x, y) => x + y, 0) })}\n\nWORD FREQUENCY IN THE BOOK: ${freqTop}${ceText}\n\nCONTENT TO REVIEW:\n${JSON.stringify(view)}`;
       const rj = await askJson(key, { max_tokens: 16000, system: `${P('content.common')}\n\n${P('content.review')}`, messages: [{ role: 'user', content: ruser }], ctx });
       const out: Record<string, any> = JSON.parse(JSON.stringify(cin)); const issues: { sec: string; n: number; problem: string; fixed: boolean }[] = [];
       const ssB = new Set((Array.isArray(cin.ssent) ? cin.ssent : []).map((x: any) => norm(String(x.sentence ?? ''))));
@@ -261,7 +270,7 @@ Deno.serve(async (req) => {
       }
       return json({ content: out, issues, usage: ctx.usage, engine });
     }
-    let user = `${head}\n\nSUMMARY (source of truth):\n${JSON.stringify(sumObj)}\n\nBOOK TEXT:\n${lines}\n\nCOUNTS: ${JSON.stringify(counts)}`;
+    let user = `BOOK TEXT:\n${lines}\n\n${head}\n\nSUMMARY (source of truth):\n${JSON.stringify(sumObj)}\n\nCOUNTS: ${JSON.stringify(counts)}`;
     user += `\n\nWORD LEVEL TARGET (from the book's AR ${LEX.arIn}, one step easier): across everything you write for students, the average word length must be at most ${LEX.awl} letters and at most ${(LEX.l7 * 100).toFixed(0)}% of the words may have 7 or more letters. Prefer short, common words (say "big" not "enormous", "use" not "utilize"). Names, words that appear in the book and the vocabulary words being taught are allowed to be longer.`;
     if (CE.length && ((part === 'b' && want('wr')) || (part === 'a' && want('quiz')) || part === 'c' || part === 'd')) user += ceText;
     if (part === 'a' && want('vocab')) user += `\n\nWORD FREQUENCY IN THE BOOK (word family: count; names excluded by you): ${freqTop}`;
